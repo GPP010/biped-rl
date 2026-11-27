@@ -1,4 +1,4 @@
-# biped-rl · 3D Articulated Humanoid with Reinforcement Learning (PPO)
+# biped-rl: 3D Articulated Humanoid with Reinforcement Learning (PPO)
 
 Real-time 3D simulator (MuJoCo + PyTorch PPO + Three.js WebGL2 in a native window or browser) where an articulated humanoid with a **movable head and a 60° frontal vision cone** learns completely from scratch to balance, detect obstacles, and run a 200 m track via **Reinforcement Learning**.
 
