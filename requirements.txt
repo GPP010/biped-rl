@@ -1,0 +1,5 @@
+mujoco>=3.2.0
+numpy>=2.0.0
+pywebview>=6.0.0
+torch>=2.5.0
+websockets>=14.0
