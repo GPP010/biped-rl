@@ -82,7 +82,7 @@ function showToast(msg, tone = 'info') {
 }
 
 // ---------------------------------------------------------------------------
-// Escena 3D Three.js WebGL2 (Estadio de Atletismo)
+// Three.js WebGL2 3D Scene (Athletics Stadium)
 // ---------------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({
   canvas: dom.sceneCanvas,
@@ -112,7 +112,7 @@ controls.minDistance = 1.8;
 controls.maxDistance = 240;
 controls.target.set(0.5, 0.9, 0);
 
-// Luces del estadio
+// Stadium lighting
 const hemiLight = new THREE.HemisphereLight(0xbae6fd, 0x0b1222, 0.78);
 scene.add(hemiLight);
 
@@ -135,7 +135,7 @@ const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.55);
 rimLight.position.set(-12, 10, -14);
 scene.add(rimLight);
 
-// Suelo exterior del estadio + césped para pista de 200m
+// Outer stadium floor + grass around the 200m track
 const grassGeo = new THREE.PlaneGeometry(360, 120);
 const grassMat = new THREE.MeshStandardMaterial({ color: 0x09161b, roughness: 0.95 });
 const grassMesh = new THREE.Mesh(grassGeo, grassMat);
@@ -148,12 +148,12 @@ const gridHelper = new THREE.GridHelper(320, 160, 0x1e293b, 0x0f172a);
 gridHelper.position.set(100, -0.01, 0);
 scene.add(gridHelper);
 
-// Contenedor rotado -90° en X para mapear directamente coordenadas MuJoCo (Z arriba)
+// Container rotated -90° around X to map MuJoCo coordinates directly (Z-up)
 const worldRoot = new THREE.Group();
 worldRoot.rotation.x = -Math.PI * 0.5;
 scene.add(worldRoot);
 
-// Pista única de 200m, obstáculos físicos y arco de meta
+// Single 200m track, physical obstacles, and finish arch
 const stadiumGroup = new THREE.Group();
 scene.add(stadiumGroup);
 const goalGroup = new THREE.Group();
@@ -197,7 +197,7 @@ function buildObstacles(obstacles) {
     mesh.receiveShadow = true;
     obstacleGroup.add(mesh);
 
-    // Banda blanca superior de contraste en vallas y bloques
+    // High-contrast top white stripe on hurdles and blocks
     if (ob.kind === 'hurdle' || ob.kind === 'block') {
       const stripGeo = new THREE.BoxGeometry(ob.hx * 2.02, ob.hy * 2.01, Math.min(0.055, ob.hz * 0.45));
       const strip = new THREE.Mesh(stripGeo, stripeMat);
@@ -222,7 +222,7 @@ function buildStadium(halfWidth, trackLength, obstacles) {
   trackMesh.receiveShadow = true;
   stadiumGroup.add(trackMesh);
 
-  // Bordes físicos laterales exactos de la pista única
+  // Physical side containment curbs of the single track
   const curbMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.48, metalness: 0.4 });
   for (const side of [-1, 1]) {
     const border = new THREE.Mesh(new THREE.BoxGeometry(TRACK_LEN, 0.36, 0.20), curbMat);
@@ -232,7 +232,7 @@ function buildStadium(halfWidth, trackLength, obstacles) {
     stadiumGroup.add(border);
   }
 
-  // Líneas blancas exteriores y guía central de la pista única
+  // Outer white lines and center guide dashes of the single track
   const lineMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.72 });
   for (const side of [-1, 1]) {
     const edgeLine = new THREE.Mesh(new THREE.PlaneGeometry(TRACK_LEN, 0.06), lineMat);
@@ -248,7 +248,7 @@ function buildStadium(halfWidth, trackLength, obstacles) {
     stadiumGroup.add(dash);
   }
 
-  // Línea de salida (x = 0) y marcas cada 10 metros hasta 200m
+  // Start line (x = 0) and 10m distance markers up to 200m
   const startLine = new THREE.Mesh(
     new THREE.PlaneGeometry(0.18, trackWidth),
     new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.92 })
@@ -283,7 +283,7 @@ function buildStadium(halfWidth, trackLength, obstacles) {
     }
   }
 
-  // Torres de iluminación a lo largo de los 200 metros
+  // Stadium floodlight towers along the 200m track
   const towerMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.35 });
   const lampMat = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0xbae6fd, emissiveIntensity: 1.5 });
   for (let tx = 0; tx <= trackLength; tx += 25) {
@@ -299,7 +299,7 @@ function buildStadium(halfWidth, trackLength, obstacles) {
     }
   }
 
-  // Arco y cinta de META
+  // Finish line arch and ribbon
   const span = trackWidth + 0.8;
   const pillarGeo = new THREE.BoxGeometry(0.36, 4.4, 0.36);
   const archMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.75, roughness: 0.3 });
@@ -353,7 +353,7 @@ function buildStadium(halfWidth, trackLength, obstacles) {
 buildStadium(uiState.trackHalfWidth, uiState.trackLength, uiState.obstacles);
 
 // ---------------------------------------------------------------------------
-// Construcción del Humanoide Articulado 3D (SOLO torso, piernas y brazos)
+// 3D Articulated Humanoid Rig Construction
 // ---------------------------------------------------------------------------
 const HERO_MAT_PRIMARY = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0369a1, emissiveIntensity: 0.32, roughness: 0.3, metalness: 0.45 });
 const HERO_MAT_ACCENT = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0x92400e, emissiveIntensity: 0.42, roughness: 0.28, metalness: 0.5 });
@@ -421,7 +421,7 @@ function createHumanoidRig(runnerIdx) {
     g.add(reg(makeCapsuleLimb(0.082, 0.19, HERO_MAT_PRIMARY), 'primary'));
   });
 
-  // 2. Torso (cintura, pecho y barra de hombros — sin cabeza)
+  // 2. Torso (waist, chest, and shoulder bar)
   addPart('torso', (g) => {
     const waist = reg(makeCapsuleLimb(0.102, 0.20, HERO_MAT_PRIMARY), 'primary');
     waist.rotation.x = Math.PI * 0.5;
@@ -436,7 +436,7 @@ function createHumanoidRig(runnerIdx) {
     shoulders.position.set(0, 0, 0.36);
     g.add(shoulders);
 
-    // Hitbox invisible para selección por clic
+    // Invisible hitbox for click-to-focus selection
     const hit = new THREE.Mesh(HITBOX_GEO, HITBOX_MAT);
     hit.position.set(0, 0, 0.22);
     hit.userData.runnerIdx = runnerIdx;
@@ -444,7 +444,7 @@ function createHumanoidRig(runnerIdx) {
     runnerHitboxes.push(hit);
   });
 
-  // 2b. Cuello y Cabeza articulada con visor frontal
+  // 2b. Articulated Neck and Head with front visor
   addPart('head', (g) => {
     const neckJoint = reg(makeSphereMesh(0.048, 10, HERO_MAT_JOINT), 'joint');
     g.add(neckJoint);
@@ -461,7 +461,7 @@ function createHumanoidRig(runnerIdx) {
     g.add(visor);
   });
 
-  // 3. Brazos (superior + antebrazo + mano + articulación codo/hombro)
+  // 3. Arms (upper arm + forearm + hand + shoulder/elbow joints)
   for (const side of ['r', 'l']) {
     addPart(`upper_arm_${side}`, (g) => {
       const joint = reg(makeSphereMesh(0.054, 12, HERO_MAT_JOINT), 'joint');
@@ -485,7 +485,7 @@ function createHumanoidRig(runnerIdx) {
     });
   }
 
-  // 4. Piernas (muslo + espinilla + pie/zapatilla + articulaciones cadera/rodilla/tobillo)
+  // 4. Legs (thigh + shin + foot/shoe + hip/knee/ankle joints)
   for (const side of ['r', 'l']) {
     addPart(`thigh_${side}`, (g) => {
       const hip = reg(makeSphereMesh(0.072, 12, HERO_MAT_JOINT), 'joint');
@@ -515,7 +515,7 @@ function createHumanoidRig(runnerIdx) {
     });
   }
 
-  // Aro luminoso en el suelo bajo el corredor destacado
+  // Luminous ground ring under the focused runner
   const shadowRing = new THREE.Mesh(RING_GEO, RING_MAT);
   shadowRing.position.z = 0.015;
   shadowRing.visible = false;
@@ -537,7 +537,7 @@ function setRunnerStyle(rig, isHero) {
   }
 }
 
-// Cono visual 3D de visión de 60° desde la cabeza del corredor enfocado
+// 60° 3D vision cone projected from the focused runner's head
 const VISION_RAYS = 9;
 const visionGroup = new THREE.Group();
 worldRoot.add(visionGroup);
@@ -598,7 +598,7 @@ function updateVisionCone(vis) {
   fanGeo.attributes.position.needsUpdate = true;
 }
 
-// Estela 3D de velocidad tras el corredor enfocado
+// 3D velocity trail behind the focused runner
 const trailPos = new Float32Array(TRAIL_MAX * 3);
 const trailGeo = new THREE.BufferGeometry();
 trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPos, 3));
@@ -615,7 +615,7 @@ let lastTrailElapsed = 0;
 let shadowTick = 0;
 
 // ---------------------------------------------------------------------------
-// Actualización 3D + HUD + Redes y Gráficas
+// 3D Scene, HUD, Neural Network & Chart Updates
 // ---------------------------------------------------------------------------
 function updateFromState(st) {
   uiState.latestState = st;
@@ -650,7 +650,7 @@ function updateFromState(st) {
     rig.shadowRing.position.set(r.x, r.y, 0.015);
   }
 
-  // Actualizar estela del corredor enfocado en pista única
+  // Update trail for the focused runner on the single track
   const fRunner = runners[focusIdx];
   if (fRunner) {
     const tx = fRunner.x;
@@ -677,7 +677,7 @@ function updateFromState(st) {
     trailGeo.attributes.position.needsUpdate = true;
     trailGeo.setDrawRange(0, trailPoints.length);
 
-    // Mover centro de luz solar siguiendo al corredor enfocado
+    // Move directional sunlight center along with the focused runner
     sunLight.position.set(tx + 12, 24, tz + 14);
     sunLight.target.position.set(tx + 2, 0, tz);
   }
@@ -708,7 +708,7 @@ function handleGoalBanner(st) {
     const isFirst = uiState.lastGoalSeq === 0;
     uiState.lastGoalSeq = seq;
     if (isFirst || st.last_goal_time <= (st.best_goal_time ?? 999)) {
-      dom.goalSubtitle.textContent = `Meta de ${Math.round(st.goal_dist)}m completada con Aprendizaje por Refuerzo (PPO)`;
+      dom.goalSubtitle.textContent = `${Math.round(st.goal_dist)}m track completed with Reinforcement Learning (PPO)`;
       dom.gStatTime.textContent = `${(st.last_goal_time || 0).toFixed(2)}s`;
       dom.gStatSpd.textContent = `${(st.last_goal_speed || 0).toFixed(2)} m/s`;
       dom.gStatUpd.textContent = `#${st.updates_done}`;
@@ -756,7 +756,7 @@ function updateLeaderboard(st) {
     slot.el.classList.remove('hidden');
     slot.el.dataset.idx = String(r.id);
     slot.el.classList.toggle('selected', r.id === st.focus_idx);
-    slot.car.textContent = `Corredor #${r.id + 1}`;
+    slot.car.textContent = `Runner #${r.id + 1}`;
     slot.dist.textContent = `${r.x.toFixed(1)}m`;
     slot.spd.textContent = `${r.vx.toFixed(1)}`;
   }
@@ -769,14 +769,14 @@ function updateHUD(st, fRunner) {
   const pct = Math.min(100, (bestX / Math.max(1, st.goal_dist)) * 100);
   dom.hudProgFill.style.width = `${pct.toFixed(1)}%`;
 
-  const bestT = st.best_goal_time != null ? ` · Mejor meta: ${st.best_goal_time.toFixed(2)}s` : '';
-  dom.hudSpeedMain.textContent = `Vel máx: ${st.best_speed.toFixed(1)} m/s${bestT}`;
+  const bestT = st.best_goal_time != null ? ` · Best goal: ${st.best_goal_time.toFixed(2)}s` : '';
+  dom.hudSpeedMain.textContent = `Max speed: ${st.best_speed.toFixed(1)} m/s${bestT}`;
   const stepsStr = st.total_steps >= 1000 ? `${(st.total_steps / 1000).toFixed(1)}k` : String(st.total_steps);
-  dom.hudStepsSub.textContent = `${stepsStr} pasos · ${st.episodes_done} episodios · Metas: ${st.goals_count}`;
+  dom.hudStepsSub.textContent = `${stepsStr} steps · ${st.episodes_done} episodes · Goals: ${st.goals_count}`;
 
   const spdTag = st.real_speed_x && st.real_speed_x > 1.1 ? ` · ${st.real_speed_x.toFixed(1)}x` : '';
-  dom.rolloutLbl.textContent = `Lote: ${Math.round(st.rollout_pct)}%${spdTag}`;
-  dom.focusTag.textContent = st.is_manual_focus ? `Corredor #${st.focus_idx + 1} (Fijo)` : `Líder · #${st.focus_idx + 1}`;
+  dom.rolloutLbl.textContent = `Batch: ${Math.round(st.rollout_pct)}%${spdTag}`;
+  dom.focusTag.textContent = st.is_manual_focus ? `Runner #${st.focus_idx + 1} (Pinned)` : `Leader · #${st.focus_idx + 1}`;
   dom.btnFocusAuto.classList.toggle('active', !st.is_manual_focus);
 
   if (fRunner) {
@@ -785,11 +785,11 @@ function updateHUD(st, fRunner) {
     dom.mUp.textContent = `${Math.round(Math.max(0, fRunner.upright) * 100)}%`;
   }
   dom.mVal.textContent = st.value_est.toFixed(1);
-  dom.chartStd.textContent = `Ruido σ: ${st.policy_std.toFixed(2)}`;
+  dom.chartStd.textContent = `Noise σ: ${st.policy_std.toFixed(2)}`;
 }
 
 // ---------------------------------------------------------------------------
-// Canvases Retina: Red Actor PPO & Curva de Aprendizaje
+// HiDPI Canvases: PPO Actor Network & Learning Curve
 // ---------------------------------------------------------------------------
 const canvasSizeCache = new Map();
 function sizeCanvasHiDPI(canvas) {
@@ -830,7 +830,7 @@ function drawActorNN(nn) {
     return vals.map((_, j) => [x, n === 1 ? h * 0.5 : y0 + (j * span) / (n - 1)]);
   });
 
-  // Sinapsis estilizadas guiadas por actividad
+  // Activity-driven stylized synapses
   for (let l = 0; l < 3; l++) {
     const src = nodePos[l];
     const dst = nodePos[l + 1];
@@ -854,7 +854,7 @@ function drawActorNN(nn) {
     }
   }
 
-  const inLabels = ['Alt.Z', 'Torso', 'Vel.X', 'Abdom', 'Pier.D', 'Pier.I', 'Braz.D', 'Braz.I', 'Pie.D', 'Pie.I', 'Vis60°'];
+  const inLabels = ['Hgt.Z', 'Torso', 'Vel.X', 'Abdom', 'Leg.R', 'Leg.L', 'Arm.R', 'Arm.L', 'Foot.R', 'Foot.L', 'Vis60°'];
   ctx.font = '9.5px -apple-system, BlinkMacSystemFont, sans-serif';
   ctx.textBaseline = 'middle';
 
@@ -886,9 +886,9 @@ function drawActorNN(nn) {
   ctx.textAlign = 'left';
   ctx.fillStyle = '#94a3b8';
   ctx.fillText('Torso', nodePos[3][1][0] + 7, nodePos[3][1][1]);
-  ctx.fillText('Pierna D', nodePos[3][5][0] + 7, nodePos[3][5][1]);
-  ctx.fillText('Pierna I', nodePos[3][10][0] + 7, nodePos[3][10][1]);
-  ctx.fillText('Brazos', nodePos[3][16][0] + 7, nodePos[3][16][1]);
+  ctx.fillText('Leg R', nodePos[3][5][0] + 7, nodePos[3][5][1]);
+  ctx.fillText('Leg L', nodePos[3][10][0] + 7, nodePos[3][10][1]);
+  ctx.fillText('Arms', nodePos[3][16][0] + 7, nodePos[3][16][1]);
 }
 
 let cachedHistory = [];
@@ -900,13 +900,13 @@ function drawRLChart(history, st) {
   if (history.length >= 2) {
     const prev = history[history.length - 2].mean_reward;
     const cur = history[history.length - 1].mean_reward;
-    dom.chartDelta.textContent = `Recompensa: ${cur.toFixed(0)} (${cur - prev >= 0 ? '+' : ''}${(cur - prev).toFixed(0)})`;
+    dom.chartDelta.textContent = `Reward: ${cur.toFixed(0)} (${cur - prev >= 0 ? '+' : ''}${(cur - prev).toFixed(0)})`;
     dom.chartDelta.style.color = cur >= prev ? '#10b981' : '#f43f5e';
   } else if (history.length === 1) {
-    dom.chartDelta.textContent = `Recompensa: ${history[0].mean_reward.toFixed(0)}`;
+    dom.chartDelta.textContent = `Reward: ${history[0].mean_reward.toFixed(0)}`;
     dom.chartDelta.style.color = '#38bdf8';
   } else {
-    dom.chartDelta.textContent = `Primer lote PPO (${Math.round(st.rollout_pct)}%)`;
+    dom.chartDelta.textContent = `First PPO batch (${Math.round(st.rollout_pct)}%)`;
     dom.chartDelta.style.color = '#64748b';
   }
 
@@ -922,7 +922,7 @@ function drawRLChart(history, st) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#64748b';
-    ctx.fillText('Entrenando desde 0... esperando actualización PPO #1', w * 0.5, h * 0.5);
+    ctx.fillText('Training from scratch... awaiting PPO update #1', w * 0.5, h * 0.5);
     return;
   }
 
@@ -996,7 +996,7 @@ function drawRLChart(history, st) {
 }
 
 // ---------------------------------------------------------------------------
-// Cámaras 3D + Bucle de Renderizado
+// 3D Cameras & Render Loop
 // ---------------------------------------------------------------------------
 const _camGoal = new THREE.Vector3();
 const _targetGoal = new THREE.Vector3();
@@ -1064,7 +1064,7 @@ function resizeViewport() {
 }
 window.addEventListener('resize', resizeViewport);
 
-// Clic directo en un humanoide 3D para enfocarlo
+// Click directly on a 3D humanoid to focus on it
 const raycaster = new THREE.Raycaster();
 const pointerNDC = new THREE.Vector2();
 let downXY = [0, 0];
@@ -1082,12 +1082,12 @@ dom.sceneCanvas.addEventListener('pointerup', (e) => {
   if (visibleHit) {
     const rIdx = visibleHit.object.userData.runnerIdx;
     sendCmd({ action: 'set_focus', runner_idx: rIdx });
-    showToast(`Enfocando Corredor #${rIdx + 1}`);
+    showToast(`Focusing Runner #${rIdx + 1}`);
   }
 });
 
 // ---------------------------------------------------------------------------
-// Eventos UI & WebSocket
+// UI Events & WebSocket
 // ---------------------------------------------------------------------------
 function sendCmd(payload) {
   if (uiState.ws && uiState.ws.readyState === WebSocket.OPEN) {
@@ -1096,10 +1096,10 @@ function sendCmd(payload) {
 }
 
 function syncUI() {
-  dom.btnPause.textContent = uiState.paused ? 'Reanudar' : 'Pausar';
+  dom.btnPause.textContent = uiState.paused ? 'Resume' : 'Pause';
   dom.btnPause.classList.toggle('paused-on', uiState.paused);
 
-  dom.btnEval.textContent = uiState.evalMode ? 'Solo Evaluar' : 'Entrenando';
+  dom.btnEval.textContent = uiState.evalMode ? 'Eval Only' : 'Training';
   dom.btnEval.classList.toggle('eval-on', uiState.evalMode);
 
   document.querySelectorAll('#speed-group .seg-btn').forEach((b) => {
@@ -1109,7 +1109,7 @@ function syncUI() {
     b.classList.toggle('active', Number(b.dataset.goal) === Math.round(uiState.goalDist));
   });
   dom.btnLanes.classList.toggle('active', uiState.showAllRunners);
-  dom.btnLanes.textContent = uiState.showAllRunners ? `Ver ${uiState.numEnvs} Corredores` : 'Solo Líder';
+  dom.btnLanes.textContent = uiState.showAllRunners ? `View ${uiState.numEnvs} Runners` : 'Leader Only';
 }
 
 dom.btnPause.addEventListener('click', () => sendCmd({ action: 'toggle_pause' }));
@@ -1138,7 +1138,7 @@ dom.lbRows.addEventListener('click', (e) => {
   if (!row) return;
   const idx = Number(row.dataset.idx);
   sendCmd({ action: 'set_focus', runner_idx: idx });
-  showToast(`Enfocando Corredor #${idx + 1}`);
+  showToast(`Focusing Runner #${idx + 1}`);
 });
 
 document.querySelectorAll('#speed-group .seg-btn').forEach((b) => {
@@ -1203,7 +1203,7 @@ async function bootstrap() {
     }
   };
 
-  ws.onclose = () => showToast('Conexión cerrada', 'warn');
+  ws.onclose = () => showToast('Connection closed', 'warn');
 }
 
 let lastFrame = performance.now();

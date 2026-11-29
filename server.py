@@ -1,4 +1,4 @@
-"""Servidor local HTTP + WebSocket para el Simulador 3D de Humanoide con PPO."""
+"""Local HTTP + WebSocket server for the 3D Humanoid PPO Simulator."""
 
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ class TrainingStats:
 
 
 class _QuietHandler(http.server.SimpleHTTPRequestHandler):
-    """Sirve archivos estáticos de web/ y /config.json sin ruido en consola."""
+    """Serves static files from web/ and /config.json without console noise."""
 
     ws_port: int = 0
 
@@ -102,7 +102,7 @@ class _ReusableHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 
 class RLSimServer:
-    """Entrena un agente PPO desde cero en MuJoCo en hilo dedicado y transmite poses 3D a 50 Hz."""
+    """Trains a PPO agent from scratch in MuJoCo on a dedicated thread and streams 3D poses at 50 Hz."""
 
     def __init__(self, goal_dist: float = DEFAULT_GOAL_DIST) -> None:
         self.goal_dist = float(goal_dist)
@@ -113,7 +113,7 @@ class RLSimServer:
         self.paused = False
         self.speed_mult = 1
         self.eval_mode = False
-        self.focus_runner: int | None = None  # None = seguir al líder automático
+        self.focus_runner: int | None = None  # None = auto-follow the leader
 
         self.total_steps = 0
         self.episodes_done = 0
@@ -314,7 +314,7 @@ class RLSimServer:
         self.focus_runner = None
 
     def _step_rl_once(self, capture_acts: bool = True) -> bool:
-        """Ejecuta un paso de simulación RL (30 envs) y actualiza PPO si se completa el lote."""
+        """Execute one RL simulation step (30 envs) and run a PPO update when the batch fills."""
         act, logp, val, acts_list, norm_obs = self.agent.act(
             self.obs,
             update_rms=not self.eval_mode,
@@ -441,7 +441,7 @@ class RLSimServer:
         }
 
     def _autosave(self, mean_rew: float) -> None:
-        """Autoguardado periódico y del mejor modelo (media móvil de recompensa por episodio)."""
+        """Periodic checkpoint autosave and best-model tracking (rolling episode reward mean)."""
         try:
             n = self.agent.updates_done
             if n % 50 == 0:
@@ -601,12 +601,12 @@ class RLSimServer:
                 self.eval_mode = not self.eval_mode
                 self.venv.set_frontier_replay(not self.eval_mode)
                 self.obs = self.venv.reset()
-                # Descarta el lote parcial: las transiciones de evaluación romperían la continuidad GAE
+                # Discard partial batch: eval transitions would break GAE continuity
                 self._buf_ptr = 0
                 self._timeout_buf.fill(False)
                 self._term_val_buf.fill(0.0)
                 self._queue_ui_sync()
-                msg = "Modo Evaluación (sin ruido)" if self.eval_mode else "Modo Entrenamiento PPO activo"
+                msg = "Eval Only mode (deterministic)" if self.eval_mode else "PPO Training mode active"
                 self._queue_toast(msg, "info")
                 changed = True
             elif act == "set_focus":
@@ -633,13 +633,13 @@ class RLSimServer:
                 self._ep_dists.clear()
                 self._last_acts = self._make_empty_acts()
                 self._queue_ui_sync()
-                self._queue_toast(f"Meta ajustada a {int(dist)} metros", "info")
+                self._queue_toast(f"Goal set to {int(dist)} meters", "info")
                 changed = True
                 hist_changed = True
             elif act == "reset_rl":
                 self._reset_from_zero()
                 self._queue_ui_sync()
-                self._queue_toast("Reiniciado desde 0 (pesos aleatorios)", "info")
+                self._queue_toast("Reset from scratch (random weights)", "info")
                 changed = True
                 hist_changed = True
             elif act == "save_model":
@@ -649,7 +649,7 @@ class RLSimServer:
                     metadata=self._ckpt_meta(),
                 )
                 self._queue_ui_sync()
-                self._queue_toast("Política PPO guardada", "success")
+                self._queue_toast("PPO policy saved", "success")
             elif act == "load_model":
                 path = self._checkpoint_path()
                 if path.exists():
@@ -664,18 +664,18 @@ class RLSimServer:
                     self.goals_count = int(meta.get("goals_count", 0))
                     self._queue_ui_sync()
                     self._queue_toast(
-                        f"Modelo cargado ({self.total_steps:,} pasos)", "success"
+                        f"Model loaded ({self.total_steps:,} steps)", "success"
                     )
                     changed = True
                 else:
-                    self._queue_toast("No hay modelo guardado aún", "warn")
+                    self._queue_toast("No saved model found yet", "warn")
 
         if changed:
             self._publish_snapshot(history_changed=hist_changed)
         return changed
 
     def _run_sim_thread(self) -> None:
-        """Hilo dedicado de física MuJoCo + PPO desacoplado de la transmisión WebSocket."""
+        """Dedicated MuJoCo + PPO physics thread decoupled from WebSocket streaming."""
         pub_dt = 1.0 / FPS
         last_pub = time.perf_counter()
         speed_t0 = last_pub
@@ -703,7 +703,7 @@ class RLSimServer:
             hist_changed = False
 
             if is_turbo:
-                # Modo TURBO: ráfagas continuas de simulación sin bloqueo hasta el próximo frame visual
+                # TURBO mode: continuous simulation bursts until the next visual frame
                 for b_idx in range(256):
                     is_last_in_burst = b_idx == 255 or (now - last_pub >= cur_pub_dt * 0.90)
                     if self._step_rl_once(capture_acts=is_last_in_burst):
@@ -717,7 +717,7 @@ class RLSimServer:
                 if now < next_step_due:
                     time.sleep(min(0.01, next_step_due - now))
                     continue
-                # Permite recuperar hasta 220ms tras una actualización PPO sin congelar la cola
+                # Allow catching up to 220ms after a PPO update without stalling the queue
                 if now - next_step_due > 0.22:
                     next_step_due = now
                 while next_step_due <= now and not self._stop_event.is_set():
@@ -738,8 +738,48 @@ class RLSimServer:
                 speed_steps = 0
 
             if hist_changed or (now - last_pub >= cur_pub_dt):
-                self._publish_snapshot(history_changed=hist_changed)
+                if self._clients:
+                    self._publish_snapshot(history_changed=hist_changed)
+                elif hist_changed:
+                    with self._snap_lock:
+                        self._latest_history = [asdict(h) for h in self.history]
                 last_pub = now
+
+    def run_headless(self, max_updates: int | None = None) -> None:
+        """Train at maximum speed without the 3D viewer or WebSocket server, logging to console."""
+        t0 = time.perf_counter()
+        last_t = t0
+        last_steps = self.total_steps
+        print(
+            f"Sim-World 3D · Headless Training | device={self.agent.device} "
+            f"| amp={self.agent._amp_dtype if self.agent._use_amp else 'fp32'} "
+            f"| envs={NUM_ENVS} | goal={self.goal_dist:.0f}m"
+        )
+        try:
+            while max_updates is None or self.agent.updates_done < max_updates:
+                if self._step_rl_once(capture_acts=False):
+                    now = time.perf_counter()
+                    dt = max(1e-6, now - last_t)
+                    sps = (self.total_steps - last_steps) / dt
+                    last_t = now
+                    last_steps = self.total_steps
+                    st = self.history[-1]
+                    print(
+                        f"PPO #{st.update:04d} | {self.total_steps:>9,} steps ({sps:>7,.0f} steps/s) "
+                        f"| mean_dist={st.mean_dist:5.1f}m | best={st.best_dist:5.1f}m "
+                        f"| goals={st.goals} | kl={st.kl:.4f} | ev={st.expl_var:.3f} "
+                        f"| std={st.std:.3f} | lr={st.lr:.1e}",
+                        flush=True,
+                    )
+        except KeyboardInterrupt:
+            pass
+        finally:
+            total_dt = max(1e-6, time.perf_counter() - t0)
+            print(
+                f"Stopped after {self.agent.updates_done} updates "
+                f"({self.total_steps:,} steps in {total_dt:.1f}s, {self.total_steps / total_dt:,.0f} steps/s)."
+            )
+            self.venv.close()
 
     async def _ws_broadcast_loop(self) -> None:
         dt = 1.0 / FPS

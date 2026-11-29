@@ -1,4 +1,4 @@
-"""Agente PPO (Proximal Policy Optimization) en PyTorch entrenando desde cero (ARM & x86)."""
+"""PyTorch PPO (Proximal Policy Optimization) agent trained from scratch (ARM & x86)."""
 
 from __future__ import annotations
 
@@ -30,6 +30,7 @@ from config import (
     SYMMETRY_COEF,
     TARGET_KL,
     VALUE_COEF,
+    VF_CLIP,
     VISION_OBS_DIM,
 )
 from humanoid_env import ACT_DIM, build_mirror_indices
@@ -37,19 +38,30 @@ from humanoid_env import ACT_DIM, build_mirror_indices
 _HALF_LOG_2PI = 0.5 * math.log(2.0 * math.pi)
 _LOG_STD_MIN = -2.40
 _LOG_STD_MAX = -0.60
+_LOG_STD_FINAL_MAX = -1.72
+_CRITIC_LR_MIN = 2.0e-4
 
 
 def _current_log_std_max(updates_done: int) -> float:
-    """Mantiene exploración amplia al inicio (0..220) y afina el ruido gradualmente (220..950)."""
+    """Keep wide exploration early (0..220) and decay smoothly by cosine (220..950)."""
     if updates_done <= 220:
         return _LOG_STD_MAX
     frac = min(1.0, (updates_done - 220) / 730.0)
     cos_decay = 0.5 * (1.0 + math.cos(math.pi * frac))
-    return -1.72 + (-0.95 - (-1.72)) * cos_decay
+    return _LOG_STD_FINAL_MAX + (_LOG_STD_MAX - _LOG_STD_FINAL_MAX) * cos_decay
+
+
+def _current_critic_lr(updates_done: int) -> float:
+    """Smoothly anneal critic learning rate in late training to reduce value oscillation."""
+    if updates_done <= 220:
+        return CRITIC_LR
+    frac = min(1.0, (updates_done - 220) / 980.0)
+    cos_decay = 0.5 * (1.0 + math.cos(math.pi * frac))
+    return _CRITIC_LR_MIN + (CRITIC_LR - _CRITIC_LR_MIN) * cos_decay
 
 
 def _select_device_and_precision() -> tuple[torch.device, bool, torch.dtype, int]:
-    """Selecciona acelerador óptimo en x86 (CUDA/CPU AVX) y ARM (MPS/CUDA/CPU NEON)."""
+    """Select optimal accelerator and precision on x86 (CUDA/ROCm/XPU/AVX) and ARM (MPS/CUDA/NEON)."""
     if hasattr(torch, "set_float32_matmul_precision"):
         torch.set_float32_matmul_precision("high")
 
@@ -60,26 +72,42 @@ def _select_device_and_precision() -> tuple[torch.device, bool, torch.dtype, int
     else:
         cpu_upd_threads = min(8, max(2, n_cpus))
 
-    if torch.cuda.is_available():
+    forced = os.environ.get("BIPED_DEVICE", "auto").strip().lower()
+
+    if forced in ("auto", "cuda") and torch.cuda.is_available():
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
         bf16_ok = bool(getattr(torch.cuda, "is_bf16_supported", lambda: False)())
-        return torch.device("cuda"), bf16_ok, (torch.bfloat16 if bf16_ok else torch.float32), cpu_upd_threads
+        if bf16_ok:
+            return torch.device("cuda"), True, torch.bfloat16, cpu_upd_threads
+        # Pre-Ampere CUDA GPUs (Pascal/Volta/Turing): FP16 with GradScaler
+        return torch.device("cuda"), True, torch.float16, cpu_upd_threads
 
-    if getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
+    if (
+        forced in ("auto", "mps")
+        and getattr(torch.backends, "mps", None) is not None
+        and torch.backends.mps.is_available()
+    ):
         return torch.device("mps"), True, torch.bfloat16, cpu_upd_threads
+
+    if (
+        forced in ("auto", "xpu")
+        and getattr(torch, "xpu", None) is not None
+        and torch.xpu.is_available()
+    ):
+        return torch.device("xpu"), True, torch.bfloat16, cpu_upd_threads
 
     return torch.device("cpu"), False, torch.float32, cpu_upd_threads
 
 
 def _silu_np(x: np.ndarray) -> np.ndarray:
-    """Activación SiLU (Swish) en float32 vectorizado."""
+    """Vectorized float32 SiLU (Swish) activation."""
     sig = 1.0 / (1.0 + np.exp(-np.clip(x, -20.0, 20.0)))
     return x * sig
 
 
 def _silu_inplace(x: np.ndarray, tmp: np.ndarray) -> np.ndarray:
-    """Activación SiLU en sitio reutilizando buffer temporal (cero asignaciones)."""
+    """In-place SiLU activation reusing a temporary buffer (zero allocations)."""
     np.clip(x, -20.0, 20.0, out=tmp)
     np.negative(tmp, out=tmp)
     np.exp(tmp, out=tmp)
@@ -91,32 +119,50 @@ def _silu_inplace(x: np.ndarray, tmp: np.ndarray) -> np.ndarray:
 def _layernorm_np(
     x: np.ndarray, weight: np.ndarray, bias: np.ndarray, eps: float = 1e-5
 ) -> np.ndarray:
-    """LayerNorm exacto en float32 vectorizado."""
+    """Exact vectorized float32 LayerNorm."""
     mean = x.mean(axis=-1, keepdims=True)
     var = np.var(x, axis=-1, keepdims=True)
     return ((x - mean) / np.sqrt(var + eps)) * weight + bias
 
 
+def _layernorm_inplace(
+    x: np.ndarray,
+    weight: np.ndarray,
+    bias: np.ndarray,
+    tmp: np.ndarray,
+    eps: float = 1e-5,
+) -> np.ndarray:
+    """In-place exact LayerNorm reusing a temporary buffer (zero allocations)."""
+    mean = x.mean(axis=-1, keepdims=True)
+    np.subtract(x, mean, out=x)
+    np.multiply(x, x, out=tmp)
+    inv_std = np.reciprocal(np.sqrt(tmp.mean(axis=-1, keepdims=True) + np.float32(eps)))
+    np.multiply(x, inv_std, out=x)
+    np.multiply(x, weight, out=x)
+    np.add(x, bias, out=x)
+    return x
+
+
 def _build_obs_norm_mask(obs_dim: int) -> np.ndarray:
-    """Estandariza solo magnitudes físicas sin escala fija; preserva entradas ya acotadas."""
+    """Standardize only unbounded physical quantities; preserve already-bounded inputs."""
     mask = np.ones(obs_dim, dtype=bool)
-    # 1:10 -> vectores unitarios de orientación (torso_up, pelvis_fwd, torso_fwd)
+    # 1:10 -> unit orientation vectors (torso_up, pelvis_fwd, torso_fwd)
     mask[1:10] = False
-    # 16:16+ACT_DIM -> ángulos articulares ya normalizados en [-1, 1]
+    # 16:16+ACT_DIM -> joint angles already normalized to [-1, 1]
     mask[16 : 16 + ACT_DIM] = False
     g = 16 + 2 * ACT_DIM
-    # g+10 -> distancia normalizada a meta (evita explosión inv_std ~850x en inicios cortos)
+    # g+10 -> normalized goal distance (prevents inv_std explosion on short starts)
     mask[g + 10] = False
-    # g+12, g+13 -> sin/cos de fase
+    # g+12, g+13 -> phase sin/cos
     mask[g + 12 : g + 14] = False
-    # acción previa, orientación de cabeza y cono visual 60° (prox en [0,1], h en metros)
+    # previous action, head orientation, and 60° vision cone (prox in [0,1], height in meters)
     prev_off = g + 14
     mask[prev_off:obs_dim] = False
     return mask
 
 
 class RunningMeanStd:
-    """Normalización incremental selectiva de observaciones/retornos para estabilizar PPO."""
+    """Selective incremental normalization of observations/returns to stabilize PPO."""
 
     def __init__(
         self,
@@ -166,7 +212,7 @@ class RunningMeanStd:
         self._merge_stats(np.mean(x, axis=0), np.var(x, axis=0), x.shape[0])
 
     def update_symmetric(self, x: np.ndarray, perm: np.ndarray, sign: np.ndarray) -> None:
-        """Actualiza media/varianza con el lote y su reflejo bilateral sin copiar la matriz."""
+        """Update mean/variance with both the batch and its bilateral mirror without copying."""
         m1 = np.mean(x, axis=0, dtype=np.float64)
         v1 = np.var(x, axis=0, dtype=np.float64)
         m2 = m1[perm] * sign
@@ -202,24 +248,24 @@ def _ortho_init(layer: nn.Linear, std: float = np.sqrt(2.0)) -> nn.Linear:
 
 
 class ActorCritic(nn.Module):
-    """Actor visuomotor FiLM + SiLU y Crítico desacoplado con LayerNorm desde cero."""
+    """Visuomotor FiLM + SiLU Actor and decoupled LayerNorm Critic trained from scratch."""
 
     def __init__(self, obs_dim: int, act_dim: int) -> None:
         super().__init__()
         if obs_dim != BODY_OBS_DIM + VISION_OBS_DIM:
             raise ValueError(
-                f"obs_dim={obs_dim} incompatible con BODY_OBS_DIM+VISION_OBS_DIM={BODY_OBS_DIM + VISION_OBS_DIM}"
+                f"obs_dim={obs_dim} incompatible with BODY_OBS_DIM+VISION_OBS_DIM={BODY_OBS_DIM + VISION_OBS_DIM}"
             )
         self.act_fn = nn.SiLU()
 
-        # Actor: corteza somatosensorial y visual (60°) modulada por FiLM + tronco motor
+        # Actor: somatosensory & 60° visual cortex modulated by FiLM + motor trunk
         self.body_enc = _ortho_init(nn.Linear(BODY_OBS_DIM, BRAIN_BODY_DIM))
         self.vis_enc = _ortho_init(nn.Linear(VISION_OBS_DIM, BRAIN_VIS_DIM))
         self.vis_mod = _ortho_init(nn.Linear(BRAIN_VIS_DIM, 2 * BRAIN_BODY_DIM), std=0.5)
         self.trunk = _ortho_init(nn.Linear(BRAIN_BODY_DIM, BRAIN_TRUNK_DIM))
         self.motor_head = _ortho_init(nn.Linear(BRAIN_TRUNK_DIM, act_dim), std=0.01)
 
-        # Crítico desacoplado: evita que regresiones de valor corrompan la política motora
+        # Decoupled Critic: prevents value regression updates from corrupting motor representations
         c1, c2 = CRITIC_HIDDEN
         self.critic_fc1 = _ortho_init(nn.Linear(obs_dim, c1))
         self.critic_ln1 = nn.LayerNorm(c1)
@@ -297,7 +343,7 @@ class ActorCritic(nn.Module):
 
 
 class PPOAgent:
-    """Entrenador PPO desde cero optimizado para ARM (MPS/NEON) y x86 (CUDA/AVX)."""
+    """PPO trainer from scratch optimized for ARM (MPS/NEON) and x86 (CUDA/AVX)."""
 
     def __init__(self, obs_dim: int, act_dim: int, lr: float = LEARNING_RATE) -> None:
         if torch.get_num_threads() != 1:
@@ -306,6 +352,10 @@ class PPOAgent:
             _select_device_and_precision()
         )
         self._is_cuda = self.device.type == "cuda"
+        self._use_grad_scaler = self._is_cuda and self._use_amp and self._amp_dtype == torch.float16
+        self._scaler = (
+            torch.amp.GradScaler("cuda", enabled=True) if self._use_grad_scaler else None
+        )
         self.obs_dim = obs_dim
         self.act_dim = act_dim
         self.base_lr = lr
@@ -318,8 +368,10 @@ class PPOAgent:
         )
         self.ret_rms = RunningMeanStd(1, min_var=1e-4)
         self._ret_acc: np.ndarray | None = None
-        self._rms_pending: list[np.ndarray] = []
+        self._rms_stage: np.ndarray | None = None
+        self._rms_stage_ptr: int = 0
         self._infer_cache: dict[int, dict[str, np.ndarray]] = {}
+        self._pinned_cache: dict[tuple[tuple[int, ...], torch.dtype], torch.Tensor] = {}
 
         self.updates_done = 0
         self.last_loss = 0.0
@@ -362,7 +414,7 @@ class PPOAgent:
         critic_decay = [p for _, p in critic_named if p.ndim >= 2]
         critic_no_decay = [p for _, p in critic_named if p.ndim < 2]
 
-        # Un único optimizador AdamW fusionado con LRs independientes (actor y crítico no comparten pesos)
+        # Single fused AdamW optimizer with independent LRs (actor and critic share no weights)
         self.opt = self._make_adamw(
             [
                 {"params": actor_decay, "weight_decay": 1e-5, "lr": self.lr, "role": "actor"},
@@ -379,8 +431,14 @@ class PPOAgent:
             if pg.get("role") == "actor":
                 pg["lr"] = lr
 
+    def _set_critic_lr(self, lr: float) -> None:
+        self.critic_lr = lr
+        for pg in self.opt.param_groups:
+            if pg.get("role") == "critic":
+                pg["lr"] = lr
+
     def _flat_param_views(self) -> tuple[tuple[torch.Tensor, bool], ...]:
-        """Orden canónico contiguo para transferir pesos entre PyTorch y NumPy."""
+        """Canonical contiguous order to transfer weights between PyTorch and NumPy."""
         n = self.net
         return (
             (n.body_enc.weight, True),
@@ -407,7 +465,7 @@ class PPOAgent:
         )
 
     def _sync_np_weights(self) -> None:
-        """Transfiere actor y crítico en un único buffer plano contiguo."""
+        """Transfer actor and critic parameters in a single flat contiguous buffer."""
         with torch.no_grad():
             parts = tuple(
                 (t.t().reshape(-1) if trans else t.reshape(-1))
@@ -459,7 +517,7 @@ class PPOAgent:
             self.policy_std = float(self._std_np.mean())
 
     def _load_from_flat_np(self, flat_np: np.ndarray) -> None:
-        """Restaura todos los parámetros en el dispositivo desde una copia CPU en caso de NaN."""
+        """Restore all device parameters from a CPU backup copy on NaN."""
         with torch.no_grad():
             flat_t = torch.from_numpy(flat_np).to(self.device)
             o = 0
@@ -475,6 +533,7 @@ class PPOAgent:
     def _get_infer_bufs(self, n: int) -> dict[str, np.ndarray]:
         bufs = self._infer_cache.get(n)
         if bufs is None:
+            c1, c2 = CRITIC_HIDDEN
             bufs = {
                 "norm": np.empty((n, self.obs_dim), dtype=np.float32),
                 "bh": np.empty((n, BRAIN_BODY_DIM), dtype=np.float32),
@@ -488,15 +547,20 @@ class PPOAgent:
                 "act": np.empty((n, self.act_dim), dtype=np.float32),
                 "noise": np.empty((n, self.act_dim), dtype=np.float32),
                 "dummy_val": np.zeros(n, dtype=np.float32),
+                "ch1": np.empty((n, c1), dtype=np.float32),
+                "ctmp1": np.empty((n, c1), dtype=np.float32),
+                "ch2": np.empty((n, c2), dtype=np.float32),
+                "ctmp2": np.empty((n, c2), dtype=np.float32),
+                "cval": np.empty((n, 1), dtype=np.float32),
             }
             self._infer_cache[n] = bufs
         return bufs
 
     def _flush_obs_rms(self) -> None:
-        if self._rms_pending:
-            batch = np.concatenate(self._rms_pending, axis=0)
-            self.obs_rms.update_symmetric(batch, self._obs_perm_np, self._obs_sign_np)
-            self._rms_pending.clear()
+        if self._rms_stage is not None and self._rms_stage_ptr > 0:
+            view = self._rms_stage[: self._rms_stage_ptr].reshape(-1, self.obs_dim)
+            self.obs_rms.update_symmetric(view, self._obs_perm_np, self._obs_sign_np)
+            self._rms_stage_ptr = 0
 
     def reset_weights(self) -> None:
         self.obs_rms = RunningMeanStd(
@@ -504,14 +568,17 @@ class PPOAgent:
         )
         self.ret_rms = RunningMeanStd(1, min_var=1e-4)
         self._ret_acc = None
-        self._rms_pending.clear()
+        self._rms_stage_ptr = 0
         self.updates_done = 0
+        self.critic_lr = CRITIC_LR
         self.last_loss = 0.0
         self.last_entropy = 0.0
         self.last_value = 0.0
         self.last_values = np.zeros(1, dtype=np.float32)
         self.last_metrics = {}
         self.net = ActorCritic(self.obs_dim, self.act_dim).to(self.device)
+        if self._use_grad_scaler:
+            self._scaler = torch.amp.GradScaler("cuda", enabled=True)
         self._init_optimizers()
 
     def _mirror_obs(self, obs_t: torch.Tensor) -> torch.Tensor:
@@ -523,7 +590,7 @@ class PPOAgent:
     def _encode_actor_np(
         self, norm_obs: np.ndarray, bufs: dict[str, np.ndarray] | None = None
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Inferencia vectorizada con buffers prealocados y SGEMM FiLM fusionado."""
+        """Vectorized inference with preallocated buffers and fused FiLM SGEMM."""
         if bufs is None:
             bufs = self._get_infer_bufs(norm_obs.shape[0])
         bh = bufs["bh"]
@@ -554,10 +621,29 @@ class PPOAgent:
         _silu_inplace(th, bufs["tmp_t"])
         return bh, th
 
-    def _predict_value_np(self, norm_obs: np.ndarray) -> np.ndarray:
-        h = _silu_np(_layernorm_np(norm_obs @ self._cw1 + self._cb1, self._cln1_w, self._cln1_b))
-        h = _silu_np(_layernorm_np(h @ self._cw2 + self._cb2, self._cln2_w, self._cln2_b))
-        return (h @ self._vw_h + self._vb_h).ravel()
+    def _predict_value_np(
+        self, norm_obs: np.ndarray, bufs: dict[str, np.ndarray] | None = None
+    ) -> np.ndarray:
+        """Critic inference in NumPy with preallocated buffers (zero allocations)."""
+        if bufs is None:
+            bufs = self._get_infer_bufs(norm_obs.shape[0])
+        ch1 = bufs["ch1"]
+        ch2 = bufs["ch2"]
+        cval = bufs["cval"]
+
+        np.matmul(norm_obs, self._cw1, out=ch1)
+        np.add(ch1, self._cb1, out=ch1)
+        _layernorm_inplace(ch1, self._cln1_w, self._cln1_b, bufs["ctmp1"])
+        _silu_inplace(ch1, bufs["ctmp1"])
+
+        np.matmul(ch1, self._cw2, out=ch2)
+        np.add(ch2, self._cb2, out=ch2)
+        _layernorm_inplace(ch2, self._cln2_w, self._cln2_b, bufs["ctmp2"])
+        _silu_inplace(ch2, bufs["ctmp2"])
+
+        np.matmul(ch2, self._vw_h, out=cval)
+        np.add(cval, self._vb_h, out=cval)
+        return cval.ravel()
 
     def act(
         self,
@@ -567,15 +653,19 @@ class PPOAgent:
         return_acts: bool = True,
         return_value: bool = True,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[np.ndarray] | None, np.ndarray]:
+        n = obs.shape[0]
         if update_rms:
             if self.obs_rms.count < 4096.0:
                 self.obs_rms.update_symmetric(obs, self._obs_perm_np, self._obs_sign_np)
             else:
-                self._rms_pending.append(obs.copy())
-                if len(self._rms_pending) >= 32:
+                if self._rms_stage is None or self._rms_stage.shape[1] != n:
+                    self._rms_stage = np.empty((32, n, self.obs_dim), dtype=np.float32)
+                    self._rms_stage_ptr = 0
+                self._rms_stage[self._rms_stage_ptr] = obs
+                self._rms_stage_ptr += 1
+                if self._rms_stage_ptr >= 32:
                     self._flush_obs_rms()
 
-        n = obs.shape[0]
         bufs = self._get_infer_bufs(n)
         norm_obs = self.obs_rms.normalize(obs, out=bufs["norm"])
 
@@ -586,8 +676,8 @@ class PPOAgent:
         np.tanh(mean, out=mean)
 
         if return_value:
-            val_np = self._predict_value_np(norm_obs)
-            self.last_values = val_np
+            val_np = self._predict_value_np(norm_obs, bufs)
+            self.last_values = val_np.copy()
             self.last_value = float(val_np[0])
         else:
             val_np = bufs["dummy_val"]
@@ -611,11 +701,12 @@ class PPOAgent:
         return act_np, logp_np, val_np, acts_np, norm_obs
 
     def predict_value(self, obs: np.ndarray) -> np.ndarray:
-        norm_obs = self.obs_rms.normalize(obs)
-        return self._predict_value_np(norm_obs)
+        bufs = self._get_infer_bufs(obs.shape[0])
+        norm_obs = self.obs_rms.normalize(obs, out=bufs["norm"])
+        return self._predict_value_np(norm_obs, bufs).copy()
 
     def _scale_rewards(self, rew_buf: np.ndarray, done_buf: np.ndarray) -> np.ndarray:
-        """Normaliza recompensas por la desviación estándar incremental del retorno descontado."""
+        """Normalize rewards by the running standard deviation of discounted returns."""
         steps, n_envs = rew_buf.shape
         if self._ret_acc is None or self._ret_acc.shape[0] != n_envs:
             self._ret_acc = np.zeros(n_envs, dtype=np.float64)
@@ -632,7 +723,13 @@ class PPOAgent:
     def _to_device(self, arr: np.ndarray) -> torch.Tensor:
         t = torch.from_numpy(arr)
         if self._is_cuda:
-            return t.pin_memory().to(self.device, non_blocking=True)
+            key = (tuple(t.shape), t.dtype)
+            pinned = self._pinned_cache.get(key)
+            if pinned is None:
+                pinned = torch.empty_like(t, pin_memory=True)
+                self._pinned_cache[key] = pinned
+            pinned.copy_(t)
+            return pinned.to(self.device, non_blocking=True)
         return t.to(self.device)
 
     def update(
@@ -647,7 +744,7 @@ class PPOAgent:
         timeout_buf: np.ndarray | None = None,
         term_val_buf: np.ndarray | None = None,
     ) -> dict[str, float]:
-        """Calcula GAE-Lambda y ejecuta PPO con augmentación simétrica y LR adaptativo."""
+        """Compute GAE-Lambda and run PPO with symmetric augmentation and adaptive LR."""
         self._flush_obs_rms()
         if self.device.type == "cpu":
             torch.set_num_threads(self._cpu_upd_threads)
@@ -706,14 +803,16 @@ class PPOAgent:
         t_act = self._to_device(b_act)
         t_logp = self._to_device(b_logp)
 
-        # Evalúa el crítico en un único lote acelerado en FP32 (LayerNorm es más rápido y exacto en FP32)
+        # Evaluate critic in a single FP32 batch (LayerNorm is faster and more accurate in FP32)
         if val_buf is None:
             with torch.no_grad():
-                b_val = self.net.forward_critic(t_obs).cpu().numpy()
+                t_val = self.net.forward_critic(t_obs)
+            b_val = t_val.cpu().numpy()
             val_buf_2d = b_val.reshape(steps, n_envs)
         else:
             val_buf_2d = val_buf
             b_val = val_buf.reshape(-1)
+            t_val = self._to_device(b_val)
 
         good_flat = self._flat_np.copy()
         scaled_rew = self._scale_rewards(rew_buf, done_buf)
@@ -744,6 +843,7 @@ class PPOAgent:
         m_obs = self._mirror_obs(t_obs)
         m_act = self._mirror_act(t_act)
         cur_log_std_max = _current_log_std_max(self.updates_done)
+        self._set_critic_lr(_current_critic_lr(self.updates_done))
         with torch.no_grad():
             self.net.log_std.clamp_(_LOG_STD_MIN, cur_log_std_max)
             with torch.autocast(device_type=dev_type, dtype=amp_dtype, enabled=use_amp):
@@ -753,12 +853,13 @@ class PPOAgent:
             diff0 = (m_act - m_mean0) * torch.exp(-clamped0)
             m_logp0 = (-0.5 * (diff0 * diff0) - clamped0 - _HALF_LOG_2PI).sum(dim=-1)
 
-        # Apilado contiguo (N, 2, ...) para indexado directo de lotes simétricos en GPU/CPU
+        # Contiguous (N, 2, ...) stacking for direct symmetric batch indexing on GPU/CPU
         t_obs_aug = torch.stack((t_obs, m_obs), dim=1)
         t_act_aug = torch.stack((t_act, m_act), dim=1)
         t_logp_aug = torch.stack((t_logp, m_logp0), dim=1)
         t_adv_aug = torch.stack((t_adv, t_adv), dim=1)
         t_ret_aug = torch.stack((t_ret, t_ret), dim=1)
+        t_val_aug = torch.stack((t_val, t_val), dim=1)
 
         if self.updates_done <= 220:
             ent_coef = ENTROPY_COEF
@@ -773,6 +874,7 @@ class PPOAgent:
         clip_t = torch.zeros((), device=dev)
         gnorm_t = torch.zeros((), device=dev)
         epochs_run = 0
+        scaler = self._scaler
 
         for _ in range(PPO_EPOCHS):
             epochs_run += 1
@@ -782,6 +884,7 @@ class PPOAgent:
             ep_logp = t_logp_aug[perm].reshape(2 * batch_total)
             ep_adv = t_adv_aug[perm].reshape(2 * batch_total)
             ep_ret = t_ret_aug[perm].reshape(2 * batch_total)
+            ep_val = t_val_aug[perm].reshape(2 * batch_total)
             epoch_kl_t = torch.zeros((), device=dev)
             epoch_batches = 0
 
@@ -790,16 +893,28 @@ class PPOAgent:
                 end2 = start2 + mb2
                 both_obs = ep_obs[start2:end2]
                 both_ret = ep_ret[start2:end2]
+                both_val_old = ep_val[start2:end2]
                 both_act = ep_act[start2:end2]
                 both_logp_old = ep_logp[start2:end2]
-                both_adv = ep_adv[start2:end2]
+                both_adv_raw = ep_adv[start2:end2]
+                both_adv = (both_adv_raw - both_adv_raw.mean()) / (both_adv_raw.std() + 1e-8)
 
                 both_val = self.net.forward_critic(both_obs)
                 with torch.autocast(device_type=dev_type, dtype=amp_dtype, enabled=use_amp):
                     both_mean = self.net.forward_actor(both_obs)
 
                 both_mean = both_mean.float()
-                v_loss = nn.functional.smooth_l1_loss(both_val, both_ret, beta=1.0)
+                # PPO Value Function Clipping + bilateral critic consistency
+                v_clipped = both_val_old + torch.clamp(both_val - both_val_old, -VF_CLIP, VF_CLIP)
+                v_loss_unclipped = nn.functional.smooth_l1_loss(
+                    both_val, both_ret, beta=1.0, reduction="none"
+                )
+                v_loss_clipped = nn.functional.smooth_l1_loss(
+                    v_clipped, both_ret, beta=1.0, reduction="none"
+                )
+                v_loss = torch.max(v_loss_unclipped, v_loss_clipped).mean()
+                sym_val_loss = nn.functional.mse_loss(both_val[0::2], both_val[1::2])
+
                 mean_act, mirror_mean = both_mean[0::2], both_mean[1::2]
 
                 clamped_log_std = torch.clamp(self.net.log_std, _LOG_STD_MIN, cur_log_std_max)
@@ -826,15 +941,23 @@ class PPOAgent:
                 loss = (
                     pg_loss
                     - ent_coef * ent_scalar
-                    + SYMMETRY_COEF * sym_act_loss
+                    + SYMMETRY_COEF * (sym_act_loss + 0.5 * sym_val_loss)
                     + VALUE_COEF * v_loss
                 )
 
                 self.opt.zero_grad(set_to_none=True)
-                loss.backward()
-                gnorm_t += nn.utils.clip_grad_norm_(self.actor_params, MAX_GRAD_NORM).detach()
-                nn.utils.clip_grad_norm_(self.critic_params, MAX_GRAD_NORM)
-                self.opt.step()
+                if scaler is not None:
+                    scaler.scale(loss).backward()
+                    scaler.unscale_(self.opt)
+                    gnorm_t += nn.utils.clip_grad_norm_(self.actor_params, MAX_GRAD_NORM).detach()
+                    nn.utils.clip_grad_norm_(self.critic_params, MAX_GRAD_NORM)
+                    scaler.step(self.opt)
+                    scaler.update()
+                else:
+                    loss.backward()
+                    gnorm_t += nn.utils.clip_grad_norm_(self.actor_params, MAX_GRAD_NORM).detach()
+                    nn.utils.clip_grad_norm_(self.critic_params, MAX_GRAD_NORM)
+                    self.opt.step()
 
                 with torch.no_grad():
                     total_loss_t += loss
@@ -850,13 +973,18 @@ class PPOAgent:
             if last_epoch_kl > TARGET_KL * 1.5:
                 break
 
-        # Tasa de aprendizaje adaptativa del actor basada en KL
+        # KL-based adaptive actor learning rate
         if last_epoch_kl > TARGET_KL * 1.35:
             self._set_actor_lr(max(6.0e-5, self.lr / 1.15))
         elif last_epoch_kl < TARGET_KL * 0.50:
             self._set_actor_lr(min(4.5e-4, self.lr * 1.08))
 
-        mean_loss = float(total_loss_t.item()) / max(1, n_batches)
+        # Single GPU->CPU synchronization for all scalar metrics
+        inv_nb = 1.0 / max(1, n_batches)
+        loss_sum, ent_sum, clip_sum, gnorm_sum = (
+            torch.stack((total_loss_t, ent_t, clip_t, gnorm_t)).cpu().tolist()
+        )
+        mean_loss = float(loss_sum) * inv_nb
         self.updates_done += 1
         self._sync_np_weights()
 
@@ -875,14 +1003,14 @@ class PPOAgent:
             }
 
         self.last_loss = mean_loss
-        self.last_entropy = float(ent_t.item()) / max(1, n_batches)
+        self.last_entropy = float(ent_sum) * inv_nb
         var_y = float(np.var(b_ret))
         expl_var = 1.0 - float(np.var(b_ret - b_val)) / var_y if var_y > 1e-8 else 0.0
         self.last_metrics = {
             "kl": round(last_epoch_kl, 4),
-            "clip_frac": round(float(clip_t.item()) / max(1, n_batches), 3),
+            "clip_frac": round(float(clip_sum) * inv_nb, 3),
             "expl_var": round(expl_var, 3),
-            "grad_norm": round(float(gnorm_t.item()) / max(1, n_batches), 3),
+            "grad_norm": round(float(gnorm_sum) * inv_nb, 3),
             "lr": self.lr,
             "epochs": epochs_run,
         }
@@ -904,6 +1032,7 @@ class PPOAgent:
                 "ret_rms": self.ret_rms.state_dict(),
                 "updates_done": self.updates_done,
                 "lr": self.lr,
+                "critic_lr": self.critic_lr,
                 "metadata": metadata or {},
             },
             path,
@@ -921,8 +1050,9 @@ class PPOAgent:
         if "ret_rms" in ckpt:
             self.ret_rms.load_state_dict(ckpt["ret_rms"])
         self._ret_acc = None
-        self._rms_pending.clear()
+        self._rms_stage_ptr = 0
         self.updates_done = int(ckpt.get("updates_done", 0))
         self._set_actor_lr(float(ckpt.get("lr", self.base_lr)))
+        self._set_critic_lr(float(ckpt.get("critic_lr", _current_critic_lr(self.updates_done))))
         self._sync_np_weights()
         return ckpt.get("metadata", {})

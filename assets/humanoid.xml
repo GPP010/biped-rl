@@ -16,12 +16,12 @@
     <light pos="0 0 8" dir="0 0 -1" diffuse="0.9 0.9 0.9"/>
     <geom name="floor" type="plane" pos="0 0 0" size="250 45 0.1" condim="4" friction="1.08 0.009 0.004" solref="0.013 0.90" solimp="0.92 0.985 0.001" rgba="0.15 0.18 0.24 1"/>
 
-    <!-- Pelvis (cuerpo raíz libre en 3D con torso, cabeza articulada, piernas y brazos) -->
+    <!-- Pelvis (free 3D root body with torso, articulated head, legs, and arms) -->
     <body name="pelvis" pos="0 0 0.975">
       <freejoint name="root"/>
       <geom name="pelvis_geom" type="capsule" fromto="0 -0.095 0 0 0.095 0" size="0.082" density="1060" rgba="0.22 0.74 0.97 1"/>
 
-      <!-- Torso (abdomen, pecho con hombros y cabeza articulada) -->
+      <!-- Torso (abdomen, chest with shoulders, and articulated head) -->
       <body name="torso" pos="0 0 0.09">
         <joint name="abdomen_y" type="hinge" pos="0 0 0" axis="0 1 0" range="-30 45" armature="0.03" stiffness="22" damping="2.8"/>
         <joint name="abdomen_x" type="hinge" pos="0 0 0" axis="1 0 0" range="-25 25" armature="0.03" stiffness="22" damping="2.8"/>
@@ -31,7 +31,7 @@
         <geom name="chest_geom" type="capsule" fromto="0 -0.065 0.27 0 0.065 0.27" size="0.115" density="1000" rgba="0.22 0.74 0.97 1"/>
         <geom name="shoulders_geom" type="capsule" fromto="0 -0.21 0.36 0 0.21 0.36" size="0.054" density="1020" rgba="0.94 0.62 0.10 1"/>
 
-        <!-- Cuello y Cabeza articulada (stabilización vestibulocólica realista 2 DOF) -->
+        <!-- Neck and Articulated Head (realistic 2-DOF vestibulocollic stabilization) -->
         <body name="head" pos="0 0 0.42">
           <joint name="neck_y" type="hinge" pos="0 0 0" axis="0 1 0" range="-35 45" armature="0.010" stiffness="4.8" damping="0.95"/>
           <joint name="neck_z" type="hinge" pos="0 0 0" axis="0 0 1" range="-55 55" armature="0.008" stiffness="3.6" damping="0.85"/>
@@ -39,7 +39,7 @@
           <geom name="head_geom" type="sphere" pos="0 0 0.135" size="0.102" density="1050" rgba="0.22 0.74 0.97 1"/>
         </body>
 
-        <!-- Brazo Derecho -->
+        <!-- Right Arm -->
         <body name="upper_arm_r" pos="0 -0.225 0.36">
           <joint name="shoulder_y_r" type="hinge" pos="0 0 0" axis="0 -1 0" range="-70 135" armature="0.012" stiffness="1.5" damping="0.60"/>
           <joint name="shoulder_x_r" type="hinge" pos="0 0 0" axis="1 0 0" range="-70 5" armature="0.012" stiffness="2.0" damping="0.60"/>
@@ -52,7 +52,7 @@
           </body>
         </body>
 
-        <!-- Brazo Izquierdo -->
+        <!-- Left Arm -->
         <body name="upper_arm_l" pos="0 0.225 0.36">
           <joint name="shoulder_y_l" type="hinge" pos="0 0 0" axis="0 -1 0" range="-70 135" armature="0.012" stiffness="1.5" damping="0.60"/>
           <joint name="shoulder_x_l" type="hinge" pos="0 0 0" axis="1 0 0" range="-5 70" armature="0.012" stiffness="2.0" damping="0.60"/>
@@ -66,7 +66,7 @@
         </body>
       </body>
 
-      <!-- Pierna Derecha -->
+      <!-- Right Leg -->
       <body name="thigh_r" pos="0 -0.105 -0.05">
         <joint name="hip_y_r" type="hinge" pos="0 0 0" axis="0 -1 0" range="-35 115" armature="0.030" stiffness="5.5" damping="1.15"/>
         <joint name="hip_x_r" type="hinge" pos="0 0 0" axis="1 0 0" range="-32 8" armature="0.025" stiffness="7.5" damping="1.05"/>
@@ -87,7 +87,7 @@
         </body>
       </body>
 
-      <!-- Pierna Izquierda -->
+      <!-- Left Leg -->
       <body name="thigh_l" pos="0 0.105 -0.05">
         <joint name="hip_y_l" type="hinge" pos="0 0 0" axis="0 -1 0" range="-35 115" armature="0.030" stiffness="5.5" damping="1.15"/>
         <joint name="hip_x_l" type="hinge" pos="0 0 0" axis="1 0 0" range="-8 32" armature="0.025" stiffness="7.5" damping="1.05"/>

@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sim-World 3D · Humanoide con Aprendizaje por Refuerzo (PPO)</title>
+  <title>Sim-World 3D · Humanoid Reinforcement Learning (PPO)</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
@@ -11,77 +11,77 @@
     <div id="viewport-wrap">
       <canvas id="scene-canvas"></canvas>
 
-      <!-- HUD superior izquierdo -->
+      <!-- Top-left HUD -->
       <div id="hud-top-left" class="glass-pill">
         <span id="badge-upd" class="badge-amber">PPO #00</span>
         <div class="alive-block">
           <div class="alive-row">
-            <span class="muted">Progreso</span>
+            <span class="muted">Progress</span>
             <strong id="hud-best-x">0.0 / 200m</strong>
           </div>
           <div class="mini-bar"><div id="hud-prog-fill"></div></div>
         </div>
         <div class="hud-sep"></div>
         <div class="hud-record-block">
-          <div id="hud-speed-main" class="cyan bold">Vel máx: 0.0 m/s</div>
-          <div id="hud-steps-sub" class="muted small">0 pasos · 0 episodios · Metas: 0</div>
+          <div id="hud-speed-main" class="cyan bold">Max speed: 0.0 m/s</div>
+          <div id="hud-steps-sub" class="muted small">0 steps · 0 episodes · Goals: 0</div>
         </div>
-        <span id="badge-goal" class="badge-completed hidden">META COMPLETADA</span>
+        <span id="badge-goal" class="badge-completed hidden">GOAL REACHED</span>
       </div>
 
-      <!-- Clasificación en vivo en pista única -->
+      <!-- Live single-track leaderboard -->
       <div id="leaderboard" class="glass-card">
         <div class="lb-head">
-          <span>CORREDORES EN PISTA</span>
-          <button id="btn-toggle-lb" class="lb-toggle" title="Ocultar o mostrar">—</button>
+          <span>TRACK RUNNERS</span>
+          <button id="btn-toggle-lb" class="lb-toggle" title="Hide or show">—</button>
         </div>
         <div id="lb-rows" class="lb-rows"></div>
       </div>
 
-      <!-- Cartel Celebratorio al cruzar la meta -->
+      <!-- Goal completion banner -->
       <div id="goal-banner" class="hidden" role="status" aria-live="polite">
         <div class="completed-stripe"></div>
         <div class="completed-content">
-          <div class="completed-kicker">APRENDIZAJE POR REFUERZO · META ALCANZADA</div>
-          <div class="completed-title">COMPLETADO</div>
+          <div class="completed-kicker">REINFORCEMENT LEARNING · FINISH LINE REACHED</div>
+          <div class="completed-title">COMPLETED</div>
           <div id="goal-subtitle" class="completed-sub">
-            El humanoide ha corrido hasta la línea de meta
+            The humanoid ran all the way to the finish line
           </div>
           <div class="completed-stats">
-            <div class="c-stat"><span>Tiempo</span><strong id="g-stat-time">0.00s</strong></div>
-            <div class="c-stat"><span>Vel. media</span><strong id="g-stat-spd">0.0 m/s</strong></div>
-            <div class="c-stat"><span>Actualiz.</span><strong id="g-stat-upd">#0</strong></div>
-            <div class="c-stat"><span>Corredor</span><strong id="g-stat-lane">#1</strong></div>
+            <div class="c-stat"><span>Time</span><strong id="g-stat-time">0.00s</strong></div>
+            <div class="c-stat"><span>Avg speed</span><strong id="g-stat-spd">0.0 m/s</strong></div>
+            <div class="c-stat"><span>Update</span><strong id="g-stat-upd">#0</strong></div>
+            <div class="c-stat"><span>Runner</span><strong id="g-stat-lane">#1</strong></div>
           </div>
-          <button id="btn-dismiss-goal" class="completed-btn">Seguir entrenando más rápido</button>
+          <button id="btn-dismiss-goal" class="completed-btn">Keep training faster</button>
         </div>
       </div>
 
-      <!-- Toast flotante -->
+      <!-- Floating toast -->
       <div id="toast" class="hidden"></div>
 
-      <!-- Barra inferior flex -->
+      <!-- Bottom flex bar -->
       <div id="bottom-bar">
         <div id="hud-bottom-hint" class="glass-pill subtle">
-          <span id="hint-text">Arrastrar: Rotar 3D · Rueda: Zoom · Clic en corredor: Enfocar · Espacio: Pausa · C: Cámara · 1-5: Velocidad</span>
+          <span id="hint-text">Drag: Orbit 3D · Scroll: Zoom · Click runner: Focus · Space: Pause · C: Camera · 1-5: Speed</span>
         </div>
         <div id="hud-cam-bar" class="glass-pill">
-          <span class="cam-label">Cámara 3D</span>
-          <button class="cam-btn active" data-cam="chase">3/4 Runner</button>
-          <button class="cam-btn" data-cam="side">Lateral</button>
-          <button class="cam-btn" data-cam="stadium">Estadio</button>
-          <button class="cam-btn" data-cam="top">Cenital</button>
+          <span class="cam-label">3D Camera</span>
+          <button class="cam-btn active" data-cam="chase">Chase</button>
+          <button class="cam-btn" data-cam="side">Side</button>
+          <button class="cam-btn" data-cam="stadium">Stadium</button>
+          <button class="cam-btn" data-cam="top">Top</button>
         </div>
       </div>
 
-      <button id="btn-toggle-sidebar" class="glass-pill" title="Mostrar u ocultar panel">
+      <button id="btn-toggle-sidebar" class="glass-pill" title="Show or hide panel">
         Panel ▸
       </button>
     </div>
 
-    <!-- Panel lateral de Control RL & Telemetría -->
+    <!-- RL Control & Telemetry Sidebar -->
     <aside id="sidebar">
-      <!-- Tarjeta 1: Entrenamiento PPO -->
+      <!-- Card 1: PPO Training -->
       <section class="card">
         <div class="card-header">
           <div>
@@ -91,13 +91,13 @@
         </div>
 
         <div class="btn-row-3">
-          <button id="btn-pause" class="ctrl-btn">Pausar</button>
-          <button id="btn-eval" class="ctrl-btn">Entrenando</button>
-          <button id="btn-reset" class="ctrl-btn danger">Reiniciar 0</button>
+          <button id="btn-pause" class="ctrl-btn">Pause</button>
+          <button id="btn-eval" class="ctrl-btn">Training</button>
+          <button id="btn-reset" class="ctrl-btn danger">Reset 0</button>
         </div>
 
         <div class="speed-row">
-          <span class="lbl">Velocidad</span>
+          <span class="lbl">Speed</span>
           <div class="segmented" id="speed-group">
             <button class="seg-btn active" data-speed="1">1x</button>
             <button class="seg-btn" data-speed="2">2x</button>
@@ -108,7 +108,7 @@
         </div>
 
         <div class="speed-row">
-          <span class="lbl">Meta</span>
+          <span class="lbl">Goal</span>
           <div class="segmented" id="goal-group">
             <button class="seg-btn" data-goal="25">25m</button>
             <button class="seg-btn" data-goal="50">50m</button>
@@ -119,46 +119,46 @@
         </div>
       </section>
 
-      <!-- Tarjeta 2: Vista y Guardado -->
+      <!-- Card 2: Scene & Checkpoints -->
       <section class="card">
         <div class="card-header compact">
-          <h2>ESCENA Y POLÍTICA PPO</h2>
-          <span id="rollout-lbl" class="mono-dim">Lote: 0%</span>
+          <h2>SCENE &amp; PPO POLICY</h2>
+          <span id="rollout-lbl" class="mono-dim">Batch: 0%</span>
         </div>
         <div class="btn-row-2">
-          <button id="btn-lanes" class="toggle-btn active">Ver 30 Corredores</button>
-          <button id="btn-focus-auto" class="toggle-btn active">Foco: Líder</button>
+          <button id="btn-lanes" class="toggle-btn active">View 30 Runners</button>
+          <button id="btn-focus-auto" class="toggle-btn active">Focus: Leader</button>
         </div>
         <div class="btn-row-2">
-          <button id="btn-save" class="ctrl-btn emerald">Guardar Política</button>
+          <button id="btn-save" class="ctrl-btn emerald">Save Policy</button>
           <button id="btn-load" class="ctrl-btn amber">
-            Cargar Política <span id="saved-dot" class="saved-dot hidden"></span>
+            Load Policy <span id="saved-dot" class="saved-dot hidden"></span>
           </button>
         </div>
       </section>
 
-      <!-- Tarjeta 3: Red Actor-Crítico en Vivo -->
+      <!-- Card 3: Live Actor-Critic Network -->
       <section class="card grow-nn">
         <div class="card-header compact">
-          <h2>RED ACTOR PPO EN VIVO</h2>
-          <span id="focus-tag" class="tag-leader">Corredor #1</span>
+          <h2>LIVE PPO ACTOR NETWORK</h2>
+          <span id="focus-tag" class="tag-leader">Runner #1</span>
         </div>
 
         <div class="telemetry-grid">
           <div class="metric-box">
-            <span class="m-lbl">VELOCIDAD</span>
+            <span class="m-lbl">SPEED</span>
             <span id="m-vel" class="m-val cyan">0.0 m/s</span>
           </div>
           <div class="metric-box">
-            <span class="m-lbl">DISTANCIA</span>
+            <span class="m-lbl">DISTANCE</span>
             <span id="m-dist" class="m-val emerald">0.0 m</span>
           </div>
           <div class="metric-box">
-            <span class="m-lbl">ERGUIDO</span>
+            <span class="m-lbl">UPRIGHT</span>
             <span id="m-up" class="m-val amber">100%</span>
           </div>
           <div class="metric-box">
-            <span class="m-lbl">CRÍTICO V(s)</span>
+            <span class="m-lbl">CRITIC V(s)</span>
             <span id="m-val" class="m-val">0.0</span>
           </div>
         </div>
@@ -168,11 +168,11 @@
         </div>
       </section>
 
-      <!-- Tarjeta 4: Curva de Aprendizaje por Refuerzo -->
+      <!-- Card 4: Reinforcement Learning Curve -->
       <section class="card grow-chart">
         <div class="card-header compact">
-          <h2>APRENDIZAJE POR REFUERZO</h2>
-          <span id="chart-delta" class="delta-lbl">Recolectando...</span>
+          <h2>REINFORCEMENT LEARNING</h2>
+          <span id="chart-delta" class="delta-lbl">Collecting...</span>
         </div>
 
         <div class="canvas-box chart">
@@ -181,11 +181,11 @@
 
         <div class="chart-footer">
           <div class="legend">
-            <span><i class="dot emerald"></i>Recompensa</span>
-            <span><i class="dot cyan"></i>Distancia (m)</span>
-            <span><i class="dot amber"></i>Meta OK</span>
+            <span><i class="dot emerald"></i>Reward</span>
+            <span><i class="dot cyan"></i>Distance (m)</span>
+            <span><i class="dot amber"></i>Goal OK</span>
           </div>
-          <span id="chart-std" class="mono-dim">Ruido σ: 0.43</span>
+          <span id="chart-std" class="mono-dim">Noise σ: 0.43</span>
         </div>
       </section>
     </aside>

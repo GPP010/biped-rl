@@ -1,4 +1,4 @@
-"""Definición única de la pista de 200 metros y sus obstáculos físicos en MuJoCo y Three.js."""
+"""Single-source definition of the 200m track and its physical obstacles in MuJoCo and Three.js."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ ObstacleKind = Literal["step", "block", "hurdle", "ramp"]
 
 @dataclass(frozen=True)
 class TrackObstacle:
-    """Obstáculo lógico de la pista (puede generar uno o varios geoms físicos)."""
+    """Logical track obstacle (can generate one or multiple physical geoms)."""
 
     name: str
     kind: ObstacleKind
@@ -36,7 +36,7 @@ class TrackObstacle:
     half_x: float
     half_y: float
     height: float
-    ramp_run: float = 0.0  # Longitud horizontal de cada rampa (subida/bajada) si kind == "ramp"
+    ramp_run: float = 0.0  # Horizontal length of each ramp slope (up/down) if kind == "ramp"
     label: str = ""
 
     @property
@@ -52,87 +52,87 @@ class TrackObstacle:
         return 2.0 * (self.half_x + self.ramp_run)
 
 
-# Pista única de 200m con secuencia progresiva de obstáculos variados (desde x=8.5m hasta x=190m)
+# Single 200m track with a progressive sequence of varied obstacles (from x=8.5m to x=190m)
 TRACK_OBSTACLES: tuple[TrackObstacle, ...] = (
     TrackObstacle(
         name="step_01", kind="step", x=9.0, y=0.0, half_x=0.80, half_y=TRACK_HALF_WIDTH,
-        height=0.085, label="Escalón bajo",
+        height=0.085, label="Low step",
     ),
     TrackObstacle(
         name="block_02", kind="block", x=18.5, y=0.0, half_x=0.36, half_y=0.52,
-        height=0.66, label="Bloque central",
+        height=0.66, label="Center block",
     ),
     TrackObstacle(
         name="hurdle_03", kind="hurdle", x=29.0, y=0.0, half_x=0.06, half_y=TRACK_HALF_WIDTH,
-        height=0.135, label="Valla baja",
+        height=0.135, label="Low hurdle",
     ),
     TrackObstacle(
         name="ramp_04", kind="ramp", x=41.5, y=0.0, half_x=0.75, half_y=TRACK_HALF_WIDTH,
-        height=0.22, ramp_run=1.55, label="Rampa y puente",
+        height=0.22, ramp_run=1.55, label="Ramp & bridge",
     ),
     TrackObstacle(
         name="block_05", kind="block", x=55.5, y=0.82, half_x=0.36, half_y=0.98,
-        height=0.72, label="Barrera izquierda",
+        height=0.72, label="Left barrier",
     ),
     TrackObstacle(
         name="hurdle_06", kind="hurdle", x=68.5, y=0.0, half_x=0.06, half_y=TRACK_HALF_WIDTH,
-        height=0.17, label="Valla media",
+        height=0.17, label="Medium hurdle",
     ),
     TrackObstacle(
         name="block_07", kind="block", x=81.5, y=-0.82, half_x=0.36, half_y=0.98,
-        height=0.72, label="Barrera derecha",
+        height=0.72, label="Right barrier",
     ),
-    # Doble escalón tipo podio
+    # Double podium step
     TrackObstacle(
         name="step_08a", kind="step", x=95.0, y=0.0, half_x=1.45, half_y=TRACK_HALF_WIDTH,
-        height=0.095, label="Podio base",
+        height=0.095, label="Podium base",
     ),
     TrackObstacle(
         name="step_08b", kind="step", x=95.0, y=0.0, half_x=0.65, half_y=TRACK_HALF_WIDTH,
-        height=0.185, label="Podio superior",
+        height=0.185, label="Podium top",
     ),
-    # Slalom alterno
+    # Alternating slalom
     TrackObstacle(
         name="block_09a", kind="block", x=109.5, y=0.78, half_x=0.35, half_y=0.72,
-        height=0.74, label="Slalom izq.",
+        height=0.74, label="Left slalom",
     ),
     TrackObstacle(
         name="block_09b", kind="block", x=117.0, y=-0.78, half_x=0.35, half_y=0.72,
-        height=0.74, label="Slalom der.",
+        height=0.74, label="Right slalom",
     ),
     TrackObstacle(
         name="hurdle_10", kind="hurdle", x=130.5, y=0.0, half_x=0.06, half_y=TRACK_HALF_WIDTH,
-        height=0.20, label="Valla alta",
+        height=0.20, label="High hurdle",
     ),
     TrackObstacle(
         name="ramp_11", kind="ramp", x=145.5, y=0.0, half_x=0.90, half_y=TRACK_HALF_WIDTH,
-        height=0.26, ramp_run=1.80, label="Meseta elevada",
+        height=0.26, ramp_run=1.80, label="Elevated plateau",
     ),
     TrackObstacle(
         name="block_12", kind="block", x=161.0, y=0.0, half_x=0.38, half_y=0.62,
-        height=0.76, label="Muro central",
+        height=0.76, label="Center wall",
     ),
     TrackObstacle(
         name="hurdle_13", kind="hurdle", x=174.5, y=0.0, half_x=0.06, half_y=TRACK_HALF_WIDTH,
-        height=0.19, label="Valla sprint",
+        height=0.19, label="Sprint hurdle",
     ),
     TrackObstacle(
         name="step_14", kind="step", x=187.5, y=0.0, half_x=0.95, half_y=TRACK_HALF_WIDTH,
-        height=0.12, label="Último escalón",
+        height=0.12, label="Final step",
     ),
 )
 
-# Geometría física y lógica vectorizada (precalculada 1 sola vez)
+# Precomputed vectorized physical and logical geometry
 _LOGICAL_OBST: list[TrackObstacle] = []
 for _ob in TRACK_OBSTACLES:
     if _ob.name == "step_08b":
-        # El podio superior comparte posición X con el inferior; se fusiona en el sensor
+        # Top podium shares X position with base; merged in the sensor
         continue
     if _ob.name == "step_08a":
         _LOGICAL_OBST.append(
             TrackObstacle(
                 name="step_08", kind="step", x=95.0, y=0.0, half_x=1.45, half_y=TRACK_HALF_WIDTH,
-                height=0.185, label="Podio doble",
+                height=0.185, label="Double podium",
             )
         )
     else:
@@ -149,7 +149,7 @@ _LOG_NEEDS_CLEAR = np.array([o.kind in ("step", "hurdle") for o in _LOGICAL_OBST
 _NUM_LOGICAL = len(_LOGICAL_OBST)
 NUM_LOGICAL_OBST = _NUM_LOGICAL
 
-# Superficies de apoyo (escalones y rampas) precalculadas en arrays contiguos NumPy
+# Support surfaces (steps and ramps) precomputed in contiguous NumPy arrays
 _SURF_STEP = [o for o in TRACK_OBSTACLES if o.kind == "step"]
 _SURF_RAMP = [o for o in TRACK_OBSTACLES if o.kind == "ramp"]
 
@@ -172,7 +172,7 @@ _RAMP_H = np.array([o.height for o in _SURF_RAMP], dtype=np.float64)
 _RAMP_MIN_X = float(_RAMP_XU0.min()) if _RAMP_H.size > 0 else 1e9
 _RAMP_MAX_X = float(_RAMP_XDN1.max()) if _RAMP_H.size > 0 else -1e9
 
-# Cajas geométricas de obstáculos (los bordes laterales curb_l/curb_r se resuelven analíticamente)
+# Obstacle geometric bounding boxes (side curbs curb_l/curb_r are resolved analytically)
 _CURB_INNER_Y = np.float32(TRACK_HALF_WIDTH)
 _CURB_OUTER_Y = np.float32(TRACK_HALF_WIDTH + 0.20)
 _CURB_HEIGHT = np.float32(0.36)
@@ -209,7 +209,7 @@ _VIS_INV_R = np.float32(1.0 / VISION_RANGE)
 
 
 def _ramp_params(ob: TrackObstacle) -> tuple[float, float, float, float, float]:
-    """Devuelve (theta_rad, half_len, half_thick, z_center, deck_half_z) exactos para rampa sin escalón."""
+    """Return exact (theta_rad, half_len, half_thick, z_center, deck_half_z) for a flush ramp."""
     theta = math.atan2(ob.height, ob.ramp_run)
     slope_half_len = 0.5 * math.hypot(ob.ramp_run, ob.height)
     half_thick = 0.045
@@ -219,19 +219,19 @@ def _ramp_params(ob: TrackObstacle) -> tuple[float, float, float, float, float]:
 
 
 def build_track_xml(base_xml_path: Path) -> str:
-    """Inyecta en el XML de MuJoCo la pista única de 200m, bordes laterales y obstáculos."""
+    """Inject the 200m single track, side containment curbs, and obstacles into the MuJoCo XML."""
     xml = base_xml_path.read_text(encoding="utf-8")
     track_cx = 0.5 * (TRACK_START_X + TRACK_END_X)
     track_half_len = 0.5 * (TRACK_END_X - TRACK_START_X)
 
-    # Ajusta la representación del suelo base para encuadrar los 200+ metros
+    # Fit the base floor plane to cover the 200+ meter track
     xml = xml.replace(
         'pos="0 0 0" size="250 45 0.1"',
         f'pos="{track_cx:.2f} 0 0" size="{track_half_len + 40:.1f} 12 0.1"',
     )
 
     geoms: list[str] = []
-    # Bordes físicos de contención lateral de la pista única (y = +-1.90m)
+    # Physical side containment curbs of the single track (y = +-1.90m)
     curb_y = TRACK_HALF_WIDTH + 0.10
     for side, s_name in ((1.0, "curb_l"), (-1.0, "curb_r")):
         geoms.append(
@@ -265,7 +265,7 @@ def build_track_xml(base_xml_path: Path) -> str:
         elif ob.kind == "ramp":
             theta, slope_hl, slope_ht, z_c, deck_hz = _ramp_params(ob)
             deg = math.degrees(theta)
-            # La rampa sube hacia +x: euler="0 -deg 0"
+            # Ramp ascends toward +x: euler="0 -deg 0"
             up_cx = ob.x - ob.half_x - 0.5 * ob.ramp_run + slope_ht * math.sin(theta)
             dn_cx = ob.x + ob.half_x + 0.5 * ob.ramp_run - slope_ht * math.sin(theta)
             geoms.append(
@@ -289,7 +289,7 @@ def build_track_xml(base_xml_path: Path) -> str:
 
 
 def ground_height_scalar(x: float, y: float) -> float:
-    """Altura de la superficie de apoyo (suelo/escalón/rampa) en el punto (x, y)."""
+    """Support surface height (floor/step/ramp) at point (x, y)."""
     gz = 0.0
     for ob in _SURF_STEP:
         if (ob.x - ob.half_x) <= x <= (ob.x + ob.half_x) and abs(y - ob.y) <= ob.half_y:
@@ -314,7 +314,7 @@ def ground_height_scalar(x: float, y: float) -> float:
 def ground_heights_batch(
     x: np.ndarray, y: np.ndarray, out: np.ndarray | None = None
 ) -> np.ndarray:
-    """Altura exacta de apoyo bajo cada corredor en lote NumPy vectorizado."""
+    """Exact support surface height under each runner in a vectorized NumPy batch."""
     if out is None:
         gz = np.zeros_like(x, dtype=np.float64)
     else:
@@ -351,7 +351,7 @@ def ground_heights_batch(
 def next_obstacles_features_batch(
     x: np.ndarray, y: np.ndarray, goal_dist: float, out: np.ndarray | None = None
 ) -> np.ndarray:
-    """Devuelve 10 rasgos egocéntricos simétricos para los próximos 2 obstáculos."""
+    """Return 10 symmetric egocentric features for the next 2 upcoming obstacles."""
     n = x.shape[0]
     if out is None:
         out = np.zeros((n, OBST_OBS_DIM), dtype=np.float32)
@@ -362,7 +362,7 @@ def next_obstacles_features_batch(
     active_mask = (_LOG_X_MAX[None, :] > (x[:, None] - 0.15)) & (
         _LOG_X_MIN[None, :] < min(goal_dist + 0.5, max_x)
     )
-    # Puntuamos obstáculos pasados como +inf para extraer los 2 primeros índices con argsort/argmin
+    # Score passed obstacles as +inf to extract the first 2 indices via argsort
     big = 1e6
     scores = np.where(active_mask, _LOG_X_MIN[None, :], big)
     order = np.argsort(scores, axis=1)[:, :OBS_LOOKAHEAD]
@@ -393,7 +393,7 @@ def obstacle_reward_batch(
     vel_gate: np.ndarray,
     goal_dist: float,
 ) -> np.ndarray:
-    """Recompensa por superación de obstáculos, elevación plantar ante vallas y esquiva simétrica."""
+    """Reward for clearing obstacles, foot lift over hurdles/steps, and symmetric avoidance."""
     if _NUM_LOGICAL == 0:
         return np.zeros_like(x, dtype=np.float64)
 
@@ -402,7 +402,7 @@ def obstacle_reward_batch(
     within_goal = _LOG_X_MIN[safe_i] < goal_dist
     active = has_next & within_goal
 
-    # 1. Hito al rebasar el obstáculo erguido (+18.0 una sola vez por obstáculo)
+    # 1. Milestone bonus upon clearing the obstacle upright (+18.0 once per obstacle)
     cleared = active & (x > _LOG_X_MAX[safe_i])
     rew = np.where(cleared & (upright > 0.45), 18.0, 0.0)
     if cleared.any():
@@ -410,9 +410,9 @@ def obstacle_reward_batch(
         safe_i = np.minimum(next_idx, _NUM_LOGICAL - 1)
         active = (next_idx < _NUM_LOGICAL) & (_LOG_X_MIN[safe_i] < goal_dist)
 
-    # 2. Guiado anticipado simétrico ante obstáculo próximo:
-    #    - Bloque (< 5.5m): anticipación lateral temprana para esquivar con curva suave
-    #    - Escalón/Valla (< 2.2m): elevación limpia del pie durante el ataque
+    # 2. Symmetric lookahead guidance before upcoming obstacle:
+    #    - Block (< 5.5m): early lateral steering to curve smoothly around
+    #    - Step/Hurdle (< 2.2m): clean foot swing clearance during approach
     dx = _LOG_X_MIN[safe_i] - x
     is_blk = _LOG_IS_BLOCK[safe_i]
     needs_clr = _LOG_NEEDS_CLEAR[safe_i]
@@ -460,7 +460,7 @@ def vision_cone_60_batch(
     head_fwd: np.ndarray,
     return_points: bool = False,
 ) -> tuple[np.ndarray, np.ndarray] | tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Cono de visión 3D de 60° acoplado a la orientación real de la cabeza (9 haces simétricos)."""
+    """60° 3D vision cone coupled to actual head orientation (9 symmetric rays)."""
     hx = head_fwd.astype(np.float32, copy=False)
     eye32 = eye.astype(np.float32, copy=False)
     n = eye32.shape[0]
@@ -494,7 +494,7 @@ def vision_cone_60_batch(
     ez = eye32[:, 2, None]
 
     best_t, best_h = b["best_t"], b["best_h"]
-    # Intersección analítica rápida con los dos bordillos laterales (y = +-1.80..2.00m)
+    # Fast analytical intersection with both side curbs (y = +-1.80..2.00m)
     if float(np.abs(ey).max()) < float(_CURB_INNER_Y):
         np.copysign(_CURB_INNER_Y, dy, out=tmp)
         np.subtract(tmp, ey, out=tmp)
@@ -558,7 +558,7 @@ def vision_cone_60_batch(
             best_t[m_r] = tr[m_r]
             best_h[m_r] = _CURB_HEIGHT
 
-    # Obstáculos filtrados por ventana longitudinal [min(x)-1, max(x)+VISION_RANGE+0.5]
+    # Obstacles filtered by longitudinal window [min(x)-1, max(x)+VISION_RANGE+0.5]
     x0 = float(eye32[:, 0].min()) - 1.0
     x1 = float(eye32[:, 0].max()) + VISION_RANGE + 0.5
     act = (_VIS_MAX_X >= x0) & (_VIS_MIN_X <= x1)
@@ -603,7 +603,7 @@ def vision_cone_60_batch(
     if not return_points:
         return prox, best_h
 
-    # Coordenadas 3D exactas del haz (hasta impacto o alcance del cono) para visualización WebGL
+    # Exact 3D ray coordinates (up to hit or cone range) for WebGL rendering
     ray_len = np.where(has_hit, best_t, np.float32(8.5))
     hit_x = ex + ray_len * dx
     hit_y = ey + ray_len * dy
@@ -620,7 +620,7 @@ def vision_cone_60_batch(
 
 
 def serialize_obstacles_for_web() -> list[dict]:
-    """Exporta la geometría exacta de los obstáculos para renderizado 3D fiel."""
+    """Export exact obstacle geometry for faithful 3D rendering."""
     items: list[dict] = []
     for ob in TRACK_OBSTACLES:
         if ob.kind == "ramp":

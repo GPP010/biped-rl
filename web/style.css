@@ -173,7 +173,7 @@ html, body {
   border-color: var(--cyan);
 }
 
-/* Barra inferior flex */
+/* Bottom flex bar */
 #bottom-bar {
   position: absolute;
   bottom: 12px;
@@ -238,7 +238,7 @@ html, body {
   border-color: rgba(56, 189, 248, 0.7);
 }
 
-/* Torre de carriles */
+/* Leaderboard card */
 .glass-card {
   position: absolute;
   top: 68px;
@@ -326,7 +326,7 @@ html, body {
 .lb-pct { font-family: var(--font-mono); font-size: 10px; color: var(--emerald); }
 .lb-spd { font-family: var(--font-mono); font-size: 10px; color: var(--cyan); }
 
-/* Cartel Celebratorio COMPLETADO */
+/* Goal COMPLETED banner */
 #goal-banner {
   position: absolute;
   top: 72px;
@@ -445,7 +445,7 @@ html, body {
 
 .hidden { display: none !important; }
 
-/* ---------------- Sidebar Lateral ---------------- */
+/* ---------------- Side Panel ---------------- */
 #sidebar {
   width: 376px;
   flex: 0 0 376px;

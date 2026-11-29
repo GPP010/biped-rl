@@ -1,4 +1,4 @@
-# Entornos virtuales y compilados Python
+# Virtual environments and compiled Python
 .venv/
 venv/
 __pycache__/
@@ -7,11 +7,11 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 
-# Checkpoints y logs de entrenamiento
+# Checkpoints and training logs
 checkpoints/*.pt
 *.log
 
-# Sistema y editores
+# OS and editors
 .DS_Store
 Thumbs.db
 .vscode/

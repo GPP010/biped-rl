@@ -1,4 +1,4 @@
-"""Sim-World 3D: Simulador de Humanoide Articulado con Aprendizaje por Refuerzo (PPO)."""
+"""Sim-World 3D: Articulated Humanoid Simulator with Reinforcement Learning (PPO)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import time
 import webbrowser
 from pathlib import Path
 
-# Evita contención de hilos BLAS/OpenMP frente a MuJoCo Rollout en ARM y x86
+# Prevent BLAS/OpenMP thread contention against MuJoCo Rollout on ARM and x86
 for _env_var in (
     "OMP_NUM_THREADS",
     "OPENBLAS_NUM_THREADS",
@@ -19,28 +19,30 @@ for _env_var in (
 ):
     os.environ.setdefault(_env_var, "1")
 
-# Auto-redirección al entorno virtual local si se ejecuta con otro intérprete Python
-_VENV_PY = Path(__file__).resolve().parent / ".venv" / "bin" / "python"
+# Auto-relaunch inside local virtual environment when invoked with another Python interpreter (macOS/Linux/Windows)
+_VENV_PY = (
+    Path(__file__).resolve().parent
+    / ".venv"
+    / ("Scripts" if os.name == "nt" else "bin")
+    / ("python.exe" if os.name == "nt" else "python")
+)
 if _VENV_PY.exists() and Path(sys.executable).resolve() != _VENV_PY.resolve():
     try:
         import mujoco  # noqa: F401
         import numpy  # noqa: F401
         import torch  # noqa: F401
-        import webview  # noqa: F401
         import websockets  # noqa: F401
     except ImportError:
         os.execv(str(_VENV_PY), [str(_VENV_PY), *sys.argv])
-
-import webview
 
 from config import DEFAULT_GOAL_DIST
 from server import RLSimServer
 
 
-def _compute_window_size() -> tuple[int, int]:
-    """Calcula un tamaño cómodo dentro de la pantalla sin desbordar la barra de menú."""
+def _compute_window_size(webview_mod: object) -> tuple[int, int]:
+    """Compute a comfortable window size within the display without overflowing the menu bar."""
     try:
-        screens = webview.screens
+        screens = getattr(webview_mod, "screens", None)
         if screens:
             scr = screens[0]
             w = min(1440, max(1080, int(scr.width * 0.92)))
@@ -52,33 +54,51 @@ def _compute_window_size() -> tuple[int, int]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Sim-World 3D · Humanoide RL (PPO)")
+    parser = argparse.ArgumentParser(description="Sim-World 3D · Humanoid RL (PPO)")
     parser.add_argument(
         "--browser",
         action="store_true",
-        help="Abre el simulador 3D en el navegador predeterminado en lugar de ventana nativa.",
+        help="Open the 3D simulator in the default web browser instead of a native window.",
+    )
+    parser.add_argument(
+        "--headless",
+        action="store_true",
+        help="Train at maximum speed in the console without the 3D viewer or WebSocket server.",
+    )
+    parser.add_argument(
+        "--updates",
+        type=int,
+        default=None,
+        help="Maximum number of PPO updates in --headless mode (unlimited by default).",
     )
     parser.add_argument(
         "--goal",
         type=float,
         default=DEFAULT_GOAL_DIST,
-        help="Distancia de la línea de meta en metros (por defecto 25m).",
+        help=f"Finish line distance in meters (default {int(DEFAULT_GOAL_DIST)}m).",
     )
     args = parser.parse_args()
 
     sim_server = RLSimServer(goal_dist=args.goal)
+
+    if args.headless:
+        sim_server.run_headless(max_updates=args.updates)
+        return
+
     url = sim_server.start()
 
     try:
         if args.browser:
-            print(f"Sim-World 3D activo en {url} (Ctrl+C para salir)")
+            print(f"Sim-World 3D running at {url} (Ctrl+C to exit)")
             webbrowser.open(url)
             while True:
                 time.sleep(0.5)
         else:
-            win_w, win_h = _compute_window_size()
+            import webview
+
+            win_w, win_h = _compute_window_size(webview)
             webview.create_window(
-                title="Sim-World 3D · Humanoide con Aprendizaje por Refuerzo (PPO)",
+                title="Sim-World 3D · Humanoid Reinforcement Learning (PPO)",
                 url=url,
                 width=win_w,
                 height=win_h,

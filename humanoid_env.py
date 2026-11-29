@@ -1,4 +1,4 @@
-"""Entorno de simulación física MuJoCo 3D para humanoide articulado (solo torso, piernas y brazos)."""
+"""3D MuJoCo physics simulation environment for an articulated humanoid."""
 
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ JOINT_NAMES = (
     "neck_z",
 )
 
-# Postura atlética neutra en grados (ligera flexión en rodillas/codos y cabeza mirando adelante)
+# Neutral athletic stance in degrees (slight knee/elbow bend, head looking forward)
 NEUTRAL_ANGLES_DEG = np.array(
     [
         8.0, 0.0, 0.0,        # abdomen_y, x, z
@@ -94,17 +94,17 @@ OBS_DIM = _VISION_H_OFF + VISION_N_RAYS
 
 
 def load_track_model() -> mujoco.MjModel:
-    """Compila el modelo MuJoCo con la pista única de 200m y obstáculos."""
+    """Compile the MuJoCo model with the single 200m obstacle track."""
     return mujoco.MjModel.from_xml_string(build_track_xml(MODEL_XML_PATH))
 
 
 def compute_max_episode_steps(goal_dist: float) -> int:
-    """Escala el límite de tiempo del episodio para permitir carreras de hasta 100+ metros."""
+    """Scale episode horizon to support runs of 200m+."""
     return max(BASE_EPISODE_STEPS, int(round((12.0 + float(goal_dist) * 0.45) / CONTROL_DT)))
 
 
 def build_mirror_indices() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Permutaciones y signos exactos para simetría especular bilateral (plano XZ, Y -> -Y)."""
+    """Exact permutations and signs for bilateral mirror symmetry (XZ plane, Y -> -Y)."""
     joint_idx = {name: i for i, name in enumerate(JOINT_NAMES)}
     act_perm = np.arange(ACT_DIM, dtype=np.int64)
     act_sign = np.ones(ACT_DIM, dtype=np.float32)
@@ -153,10 +153,10 @@ def build_mirror_indices() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarr
     obs_sign[g + 12] = -1.0
     obs_sign[g + 13] = -1.0
 
-    # Dirección frontal de la cabeza: componente Y cambia de signo en el espejo
+    # Head forward direction: Y component flips sign under mirror symmetry
     obs_sign[_HEAD_FWD_OFF + 1] = -1.0
 
-    # Simetría especular de los 9 haces de visión 60° (izquierda <-> derecha)
+    # Mirror symmetry for the 9 rays of the 60° vision cone (left <-> right)
     rev = np.arange(VISION_N_RAYS - 1, -1, -1, dtype=np.int64)
     obs_perm[_VISION_PROX_OFF : _VISION_PROX_OFF + VISION_N_RAYS] = _VISION_PROX_OFF + rev
     obs_perm[_VISION_H_OFF : _VISION_H_OFF + VISION_N_RAYS] = _VISION_H_OFF + rev
@@ -165,7 +165,7 @@ def build_mirror_indices() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarr
 
 
 class HumanoidRunnerEnv:
-    """Un corredor humanoide 3D articulado entrenando hacia la línea de meta."""
+    """Single 3D articulated humanoid runner training toward the finish line."""
 
     def __init__(
         self,
@@ -278,7 +278,7 @@ class HumanoidRunnerEnv:
         return self._get_obs()
 
     def _foot_grf(self) -> tuple[float, float]:
-        """Fuerza de reacción vertical del suelo/obstáculo (normalizada por peso corporal) en cada pie."""
+        """Vertical ground/obstacle reaction force (normalized by body weight) per foot."""
         r_force = 0.0
         l_force = 0.0
         bodyid = self.model.geom_bodyid
@@ -521,14 +521,14 @@ class HumanoidRunnerEnv:
         return self._get_obs((grf_r, grf_l)), float(reward), done, info
 
     def get_bodies_pose(self) -> list[list[float]]:
-        """Posición y cuaternión MuJoCo [x,y,z, qw,qx,qy,qz] para los 12 cuerpos 3D."""
+        """MuJoCo position and quaternion [x,y,z, qw,qx,qy,qz] for the 13 rigid bodies."""
         self._pose_buf[:, :3] = self._xpos_v[self.body_ids]
         self._pose_buf[:, 3:] = self._xquat_v[self.body_ids]
         return np.round(self._pose_buf, 4).tolist()
 
 
 class VectorHumanoidEnv:
-    """Ejecuta N corredores humanoides en paralelo C++ con lógica vectorizada en NumPy."""
+    """Runs N humanoid runners in parallel via C++ MuJoCo Rollout and vectorized NumPy logic."""
 
     def __init__(self, num_envs: int = NUM_ENVS, goal_dist: float = DEFAULT_GOAL_DIST) -> None:
         self.num_envs = num_envs
@@ -577,7 +577,11 @@ class VectorHumanoidEnv:
         self._inv_gear_64 = (1.0 / self._gear.astype(np.float64))
         self._inv_bw = 1.0 / self._body_weight
 
-        n_workers = min(16, max(1, os.cpu_count() or 4), num_envs)
+        env_threads = os.environ.get("BIPED_MUJOCO_THREADS", "").strip()
+        if env_threads.isdigit() and int(env_threads) > 0:
+            n_workers = min(int(env_threads), num_envs)
+        else:
+            n_workers = min(16, max(1, os.cpu_count() or 4), num_envs)
         self._rollout = mujoco.rollout.Rollout(nthread=n_workers)
         self._models = [self.model] * num_envs
         self._rollout_datas = [mujoco.MjData(self.model) for _ in range(n_workers)]
@@ -657,6 +661,8 @@ class VectorHumanoidEnv:
         self._frontier_buckets: list[list[tuple[np.ndarray, np.ndarray, float, int, float]]] = [
             [] for _ in range(19)
         ]
+        self._frontier_cursors: list[int] = [0] * 19
+        self._eye_buf = np.empty((num_envs, 3), dtype=np.float64)
         total_mass = max(30.0, float(np.sum(self.model.body_mass)))
         self._aero_k = (0.5 * 1.225 * 0.65 / total_mass) * CONTROL_DT
         self._render_dirty = False
@@ -700,7 +706,7 @@ class VectorHumanoidEnv:
         self._render_dirty = False
 
     def sync_render_state(self) -> None:
-        """Sincroniza los MjData individuales solo cuando el visor 3D pide un snapshot."""
+        """Synchronize individual MjData instances only when the 3D viewer requests a snapshot."""
         if not self._render_dirty:
             return
         m = self.model
@@ -717,6 +723,7 @@ class VectorHumanoidEnv:
         if clear:
             for b in self._frontier_buckets:
                 b.clear()
+            self._frontier_cursors = [0] * len(self._frontier_buckets)
 
     def set_goal_dist(self, goal_dist: float) -> None:
         self.goal_dist = float(goal_dist)
@@ -734,7 +741,7 @@ class VectorHumanoidEnv:
 
     @staticmethod
     def _build_copy_blocks(src_indices: np.ndarray) -> tuple[tuple[slice, slice], ...]:
-        """Agrupa índices de columnas en bloques contiguos para copias slice sin fancy indexing."""
+        """Group column indices into contiguous slices to avoid fancy-indexing copies."""
         idx_list = [int(v) for v in src_indices]
         blocks: list[tuple[slice, slice]] = []
         dst0 = 0
@@ -829,7 +836,13 @@ class VectorHumanoidEnv:
         dst[:, _PREV_ACT_OFF:_HEAD_FWD_OFF] = self._prev_action[rows]
 
         h_fwd = self._head_fwd[rows]
-        eye = self._head_pos[rows] + 0.135 * self._head_up[rows] + 0.085 * h_fwd
+        if isinstance(rows, slice) and rows == slice(None):
+            eye = self._eye_buf
+            np.multiply(self._head_up, 0.135, out=eye)
+            eye += self._head_pos
+            eye += 0.085 * h_fwd
+        else:
+            eye = self._head_pos[rows] + 0.135 * self._head_up[rows] + 0.085 * h_fwd
         vis_prox, vis_h = vision_cone_60_batch(eye, h_fwd)
         dst[:, _HEAD_FWD_OFF:_VISION_PROX_OFF] = h_fwd
         dst[:, _VISION_PROX_OFF:_VISION_H_OFF] = vis_prox
@@ -838,7 +851,7 @@ class VectorHumanoidEnv:
             out[rows] = dst
 
     def _collect_frontier_states(self, cur_x: np.ndarray, vx: np.ndarray, upright: np.ndarray, dones: np.ndarray) -> None:
-        """Guarda estados válidos erguidos a lo largo de la pista para currículo de frontera."""
+        """Store valid upright states along the track for the frontier replay curriculum."""
         if not self.frontier_enabled:
             return
         max_x = self.goal_dist - 4.0
@@ -859,11 +872,12 @@ class VectorHumanoidEnv:
             if len(bucket) < 16:
                 bucket.append(entry)
             else:
-                slot = int(self._rng.integers(0, 16))
+                slot = self._frontier_cursors[b]
                 bucket[slot] = entry
+                self._frontier_cursors[b] = (slot + 1) & 15
 
     def _sample_frontier_state(self) -> tuple[np.ndarray, np.ndarray, float, int, float] | None:
-        """Muestrea un estado válido priorizando la frontera más avanzada alcanzada."""
+        """Sample a valid state prioritizing the furthest frontier buckets reached."""
         max_x = self.goal_dist - 6.0
         avail = [
             b_idx
@@ -881,7 +895,7 @@ class VectorHumanoidEnv:
         return bucket[int(self._rng.integers(0, len(bucket)))]
 
     def _reset_indices(self, idx: np.ndarray, obs_out: np.ndarray) -> None:
-        """Resetea corredores terminados (x=0 para pista completa; frontera para exploradores)."""
+        """Reset finished runners (x=0 for full-track runners; frontier state for explorers)."""
         frontier_idx_list: list[int] = []
         normal_idx_list: list[int] = []
         for i_np in idx:
@@ -1067,13 +1081,13 @@ class VectorHumanoidEnv:
             chunk_size=1,
         )
         self._state_in[:] = self._out_states[:, -1, :]
-        # Arrastre aerodinámico cuadrático a nivel del mar (rho=1.225 kg/m3, CdA=0.65 m2)
+        # Quadratic sea-level aerodynamic drag (rho=1.225 kg/m3, CdA=0.65 m2)
         v_lin = self._state_in[:, 1 + self._nq : 4 + self._nq]
         speed_lin = np.sqrt((v_lin * v_lin).sum(axis=1, keepdims=True))
         v_lin *= np.maximum(0.85, 1.0 - self._aero_k * speed_lin)
         self._render_dirty = True
 
-        # Cinemática y sensores directos desde C++ Rollout (cero llamadas a mj_kinematics por paso)
+        # Kinematics and sensors directly from C++ Rollout (zero mj_kinematics calls per step)
         s = self._state_in
         self._pelvis_pos[:] = s[:, 1:4]
         qw = s[:, 4]
@@ -1282,7 +1296,7 @@ class VectorHumanoidEnv:
         np.ndarray,
         dict[int, np.ndarray],
     ]:
-        """Paso vectorizado sin crear diccionarios por entorno para máximo rendimiento en RL."""
+        """Vectorized step without per-environment dicts for maximum RL throughput."""
         (
             next_obs,
             rewards,
